@@ -10,7 +10,7 @@
   <link rel="icon" href="/icon-192.png">
   <link rel="apple-touch-icon" href="/icon-180.png">
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="stylesheet" href="/style.css?v=8">
+  <link rel="stylesheet" href="/style.css?v=9">
   <title>Rubi</title>
 </head>
 <body class="loading">
@@ -131,6 +131,13 @@
       </div>
     </section>
 
+    <section class="tab hidden" id="tab-routines">
+      <section class="block needs-data">
+        <div class="block-head"><h3>הרוטינות שלנו</h3><button class="link" id="newRoutine">יצירת רוטינה</button></div>
+        <div id="routineList"></div>
+      </section>
+    </section>
+
     <!-- ================= MAINTENANCE ================= -->
     <section class="tab hidden" id="tab-maint">
       <section class="block needs-data">
@@ -168,6 +175,7 @@
   <nav class="tabs" aria-label="ניווט">
     <a href="#home" data-tab="home" class="active"><svg><use href="#i-home"/></svg>בית</a>
     <a href="#rooms" data-tab="rooms"><svg><use href="#i-rooms"/></svg>חדרים</a>
+    <a href="#routines" data-tab="routines"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m7 4 12 8-12 8z" stroke-linejoin="round"/></svg>רוטינות</a>
     <a href="#maint" data-tab="maint"><svg><use href="#i-wrench"/></svg>תחזוקה<span class="badge hidden" id="maintBadge"></span></a>
   </nav>
 
@@ -177,6 +185,11 @@
     <div class="sheet-grip"></div>
     <h2 id="sheetTitle">לנקות</h2>
     <p class="sheet-sub" id="sheetSub"></p>
+    <div id="routineFields" hidden>
+      <label for="routineName">שם הרוטינה</label>
+      <input id="routineName" maxlength="60" placeholder="למשל אחרי הארוחה" autocomplete="off">
+      <fieldset><legend>אילו חדרים לנקות?</legend><div id="routineRooms"></div></fieldset>
+    </div>
     <div class="pref">
       <div class="seg" data-sheet="mode">
         <button data-val="vac_then_mop">קודם שאיבה</button>
@@ -214,6 +227,6 @@
   </div>
 
   <div id="toast" class="toast hidden" role="status"></div>
-  <script src="/app.js?v=8"></script>
+  <script src="/app.js?v=9"></script>
 </body>
 </html>

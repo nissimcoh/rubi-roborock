@@ -385,3 +385,14 @@ body {
 .journal li + li { border-top: 1px solid var(--line); }
 .journal time { color: var(--muted); }
 @media (max-width: 380px) { main { padding-inline: 12px; } .seg { gap: 2px; } }
+
+.routine-card { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 16px; margin: 10px 0; }
+.routine-card h4, .routine-card p { margin: 0 0 8px; }
+.routine-card p, .routine-empty { color: var(--muted); }
+.routine-card > div, #routineRooms { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.routine-card .link { margin-inline-start: auto; }
+#routineFields fieldset { border: 0; margin: 12px 0; padding: 0; }
+#routineFields legend { padding: 0 0 6px; }
+#routineRooms label { display: flex; gap: 6px; align-items: center; background: var(--bg); border-radius: 12px; padding: 8px; min-height: 44px; }
+#routineName { display: block; width: 100%; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
+.toast { z-index: 25; }

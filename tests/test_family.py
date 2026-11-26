@@ -71,6 +71,35 @@ class FamilyFlows(unittest.IsolatedAsyncioTestCase):
         with patch("time.time", return_value=1_800_086_401):
             self.assertFalse((await app.get_state(False))["suggestions_paused"])
 
+    async def test_shared_routine_lifecycle(self):
+        draft = app.Routine(name=" אחרי הארוחה ", rooms=[1, 2], mode="vacuum", fan="quiet")
+        rid = (await app.create_routine(draft))["id"]
+        self.assertEqual((await self.state.robot.status())["state"], "charging")
+        second_client = DB(Path(self.directory.name) / "history.db")
+        self.addCleanup(second_client.conn.close)
+        self.assertEqual(second_client.routines()[0]["name"], "אחרי הארוחה")
+        draft.rooms = [2]
+        await app.update_routine(rid, draft, 1)
+        with self.assertRaises(HTTPException):
+            await app.delete_routine(rid, 1)
+        with patch.object(self.state.robot, "clean_rooms", AsyncMock()) as clean:
+            with self.assertRaises(HTTPException):
+                await app.run_routine(rid, 1)
+            clean.assert_not_awaited()
+            await app.run_routine(rid, 2)
+            clean.assert_awaited_once_with([2], 1)
+            self.assertEqual(self.state.robot._fan, "quiet")
+        await app.delete_routine(rid, 2)
+        self.assertEqual(second_client.routines(), [])
+
+    async def test_routine_with_missing_room_cannot_start(self):
+        rid = (await app.create_routine(app.Routine(name="מטבח", rooms=[1])))["id"]
+        self.state.rooms_raw = []
+        with patch.object(self.state.robot, "set_motor", AsyncMock()) as motor:
+            with self.assertRaises(HTTPException):
+                await app.run_routine(rid, 1)
+            motor.assert_not_awaited()
+
     async def test_demo_cannot_send_notifications(self):
         with patch("server.notify.aiohttp.ClientSession") as client:
             self.assertFalse(await self.state.notifier.send("test", "test"))

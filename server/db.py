@@ -1,5 +1,6 @@
 """Small SQLite store for cleaning history (our own long-term history)."""
 
+import json
 import sqlite3
 import time
 from pathlib import Path
@@ -22,6 +23,11 @@ CREATE TABLE IF NOT EXISTS room_cleans (
     segment_id INTEGER NOT NULL,
     source TEXT,               -- 'map' (detected after a run) / 'full' (whole-home record)
     PRIMARY KEY (ts, segment_id)
+);
+CREATE TABLE IF NOT EXISTS routines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    revision INTEGER NOT NULL DEFAULT 1,
+    settings TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS home_preferences (
     name TEXT PRIMARY KEY,
@@ -119,3 +125,24 @@ class DB:
     def set_suggest_after(self, ts: int) -> None:
         with self.conn:
             self.conn.execute("INSERT OR REPLACE INTO home_preferences VALUES ('suggest_after', ?)", (ts,))
+
+    def routines(self) -> list[dict]:
+        return [{"id": row["id"], "revision": row["revision"], **json.loads(row["settings"])}
+                for row in self.conn.execute("SELECT * FROM routines ORDER BY id")]
+
+    def create_routine(self, settings: dict) -> int:
+        with self.conn:
+            row = self.conn.execute("INSERT INTO routines (settings) VALUES (?)", (json.dumps(settings),))
+            return row.lastrowid
+
+    def update_routine(self, routine_id: int, revision: int, settings: dict) -> bool:
+        with self.conn:
+            row = self.conn.execute(
+                "UPDATE routines SET settings=?, revision=revision+1 WHERE id=? AND revision=?",
+                (json.dumps(settings), routine_id, revision),
+            )
+            return row.rowcount == 1
+
+    def delete_routine(self, routine_id: int, revision: int) -> bool:
+        with self.conn:
+            return self.conn.execute("DELETE FROM routines WHERE id=? AND revision=?", (routine_id, revision)).rowcount == 1

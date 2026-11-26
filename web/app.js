@@ -184,6 +184,7 @@ function render() {
   renderAlerts();
   if (currentTab === "rooms") renderRooms();
   if (currentTab === "maint") renderMaint();
+  if (currentTab === "routines") renderRoutines();
 }
 
 const TOOL = {
@@ -229,10 +230,12 @@ function renderControls(d) {
 // ---------------------------------------------------------------- "how to clean" sheet
 const sheet = { rooms: null, mode: "vac_and_mop", fan: "max", water: 15, route: "standard", repeat: 1 };
 
-function openSheet(roomIds) {
+function openSheet(roomIds, routine = null) {
   if (connectionLost) return toast("ממתינים לחידוש הקשר עם הרובוט");
   if (!state || (roomIds && !roomIds.length)) return;
   const s = state.status;
+  sheet.routine = routine;
+  $("routineFields").hidden = !routine;
   $("advanced").open = false;
   sheet.rooms = roomIds;
   sheet.mode = ["vacuum", "vac_and_mop", "mop"].includes(s.mode) ? s.mode : "vac_and_mop";
@@ -243,11 +246,21 @@ function openSheet(roomIds) {
   const names = sheet.rooms ? state.rooms.filter((r) => sheet.rooms.includes(r.id)).map((r) => r.name) : [];
   $("sheetTitle").textContent = sheet.rooms ? `לנקות את ${joinHe(names)}` : "לנקות את כל הבית";
   $("sheetSub").textContent = sheet.rooms ? (names.length > 1 ? `${names.length} חדרים` : "חדר אחד") : "כל החדרים במפה";
+  if (routine) {
+    $("sheetTitle").textContent = routine.id ? "עריכת רוטינה" : "יצירת רוטינה";
+    $("sheetSub").textContent = "";
+    $("routineName").value = routine.name || "";
+    $("routineRooms").innerHTML = state.rooms.map(room =>
+      `<label><input type="checkbox" value="${room.id}" ${routine.rooms?.includes(room.id) ? "checked" : ""}>${esc(room.name)}</label>`
+    ).join("");
+    if (routine.id) Object.assign(sheet, { mode: routine.mode, fan: routine.fan, water: routine.water_level,
+                                           route: routine.route, repeat: routine.repeat });
+  }
   renderSheet();
   sheet.opener = document.activeElement;
   $("sheet").classList.remove("hidden");
   for (const el of document.querySelectorAll("main, .tabs, .top")) el.inert = true;
-  $("sheetGo").focus();
+  $(routine ? "routineName" : "sheetGo").focus();
   $("sheetBackdrop").classList.remove("hidden");
 }
 function closeSheet() {
@@ -279,13 +292,45 @@ function renderSheet() {
   $("sheetFan").classList.toggle("hidden", m === "mop");
   $("sheetWater").classList.toggle("hidden", m === "vacuum");
   $("sheetRepeat").classList.toggle("hidden", m === "vac_then_mop");
-  $("sheetGo").textContent = { vacuum: "להתחיל שאיבה", mop: "להתחיל שטיפה", vac_and_mop: "להתחיל שאיבה ושטיפה", vac_then_mop: "להתחיל בשאיבה" }[m];
+  $("sheetGo").textContent = sheet.routine ? "שמירת הרוטינה" : { vacuum: "להתחיל שאיבה", mop: "להתחיל שטיפה", vac_and_mop: "להתחיל שאיבה ושטיפה", vac_then_mop: "להתחיל בשאיבה" }[m];
 }
 $("waterRange").addEventListener("input", (e) => {
   sheet.water = Number(e.target.value);
   $("waterName").textContent = `${waterName(sheet.water)} (${sheet.water})`;
   $("waterWarn").classList.toggle("hidden", sheet.water < 25);
 });
+
+function renderRoutines() {
+  const rooms = new Map(state.rooms.map(room => [room.id, room.name]));
+  const routines = state.routines || [];
+  $("routineList").innerHTML = routines.length ? routines.map(routine => {
+    const names = routine.rooms.map(id => rooms.get(id) || "חדר חסר במפה");
+    const mode = MODE_HE[routine.mode] || "שאיבה ואחר כך שטיפה";
+    const missing = routine.rooms.some(id => !rooms.has(id));
+    return `<article class="routine-card"><h4>${esc(routine.name)}</h4>
+      <p>${esc(names.join(" · "))} · ${mode}</p>
+      <div><button class="btn2 primary" data-routine="run" data-id="${routine.id}" ${missing ? "disabled" : ""}>הפעלה</button>
+      <button class="btn2" data-routine="edit" data-id="${routine.id}">עריכה</button>
+      <button class="link" data-routine="delete" data-id="${routine.id}">מחיקה</button></div></article>`;
+  }).join("") : '<p class="routine-empty">כאן אפשר לשמור חדרים והגדרות ניקוי ולהפעיל אותם יחד מתי שתרצו.</p>';
+}
+
+$("newRoutine").onclick = () => openSheet(null, {});
+$("routineList").onclick = event => {
+  const button = event.target.closest("[data-routine]");
+  if (!button) return;
+  const routine = state.routines.find(item => item.id === Number(button.dataset.id));
+  if (!routine) return;
+  const url = `/api/routines/${routine.id}`;
+  const version = `?revision=${routine.revision}`;
+  if (button.dataset.routine === "edit") return openSheet(null, routine);
+  if (button.dataset.routine === "delete") {
+    if (confirm(`למחוק את הרוטינה ״${routine.name}״ משני המכשירים?`))
+      run("הרוטינה נמחקה", () => api(url + version, { method: "DELETE" }));
+    return;
+  }
+  run(`הרוטינה ״${routine.name}״ הופעלה`, () => api(url + "/run" + version, { method: "POST" }));
+};
 
 function renderAlerts() {
   const alerts = state.maintenance.filter((m) => m.level === "overdue" || m.level === "soon");
@@ -508,6 +553,18 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet
 $("sheetGo").onclick = () => {
   const body = { rooms: sheet.rooms, mode: sheet.mode, fan: sheet.fan, water_level: sheet.water,
                  route: sheet.route, repeat: sheet.repeat };
+  if (sheet.routine) {
+    const routine = sheet.routine;
+    body.rooms = [...$("routineRooms").querySelectorAll("input:checked")].map(input => Number(input.value));
+    body.name = $("routineName").value.trim();
+    if (!body.name) { $("routineName").focus(); return toast("תנו לרוטינה שם"); }
+    if (!body.rooms.length) return toast("בחרו לפחות חדר אחד");
+    const url = routine.id ? `/api/routines/${routine.id}?revision=${routine.revision}` : "/api/routines";
+    return run("הרוטינה נשמרה", async () => {
+      await api(url, { method: routine.id ? "PUT" : "POST", body });
+      closeSheet();
+    });
+  }
   const label = sheet.mode === "mop" ? "יוצא לשטוף" : "יוצא לנקות";
   closeSheet();
   run(label, async () => {
@@ -532,10 +589,11 @@ $("btnTestNotify").onclick = () => run("נשלחה התראת ניסיון", () 
 
 // ---------------------------------------------------------------- tabs
 function showTab(name) {
-  currentTab = ["home", "rooms", "maint"].includes(name) ? name : "home";
+  currentTab = ["home", "rooms", "routines", "maint"].includes(name) ? name : "home";
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("hidden", t.id !== `tab-${currentTab}`));
   document.querySelectorAll(".tabs a").forEach((a) => a.classList.toggle("active", a.dataset.tab === currentTab));
   if (state && currentTab === "rooms") renderRooms();
+  if (state && currentTab === "routines") renderRoutines();
   if (state && currentTab === "maint") renderMaint();
   if (currentTab === "rooms") loadMap();
   if (currentTab === "maint" && !state?.demo) loadNotify();

@@ -14,6 +14,8 @@ import time
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
+from pydantic import BaseModel, Field
+
 from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -52,6 +54,7 @@ class State:
         self.robot = MockRobot(DATA) if MOCK else RealRobot(DATA)
         self.db = DB(DATA / "history.db")
         self.lock = asyncio.Lock()
+        self.routine_start_lock = asyncio.Lock()
         self.status_lock = asyncio.Lock()
         self.connected = False
         self.error: str | None = None
@@ -336,6 +339,7 @@ async def get_state(fresh: bool = False):
     return {
         "name": S.robot.name,
         "demo": MOCK,
+        "routines": S.db.routines(),
         "suggestions_paused": S.db.suggest_after() > time.time(),
         "maintenance_history": S.db.maintenance_history(),
         "status": S.status,
@@ -413,6 +417,74 @@ async def start_job(rooms: list[int] | None, fan: int, water: int, route: int | 
     S.pending_rooms = rooms or []
 
 
+def validate_clean(rooms, mode, fan, water_level, route, repeat):
+    if rooms is not None and (not rooms or not set(rooms) <= {r["id"] for r in S.rooms_raw}):
+        raise HTTPException(422, "בחרו חדרים מהמפה הנוכחית")
+    if rooms is None and repeat > 1 and not S.rooms_raw:
+        raise HTTPException(409, "רשימת החדרים עדיין נטענת")
+    if mode not in {"vacuum", "mop", "vac_and_mop", "vac_then_mop"} or fan not in FAN_CODES or route not in ROUTE_CODES:
+        raise HTTPException(422, "הגדרות הניקוי אינן זמינות")
+    if repeat not in (1, 2) or not 1 <= water_level <= 30:
+        raise HTTPException(422, "בדקו את כמות המים ומספר המעברים")
+
+
+class Routine(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    rooms: list[int] = Field(min_length=1)
+    mode: str = "vac_and_mop"
+    fan: str = "max"
+    water_level: int = 15
+    route: str = "standard"
+    repeat: int = 1
+
+    def settings(self) -> dict:
+        values = self.model_dump()
+        values["name"] = self.name.strip()
+        if not values["name"]:
+            raise HTTPException(422, "תנו לרוטינה שם")
+        values["rooms"] = list(dict.fromkeys(self.rooms))
+        validate_clean(self.rooms, self.mode, self.fan, self.water_level, self.route, self.repeat)
+        return values
+
+
+@app.post("/api/routines", status_code=201)
+async def create_routine(routine: Routine):
+    return {"id": S.db.create_routine(routine.settings())}
+
+
+def require_revision(success: bool) -> None:
+    if not success:
+        raise HTTPException(409, "הרוטינה השתנתה במכשיר אחר. פתחו אותה מחדש")
+
+
+@app.put("/api/routines/{routine_id}")
+async def update_routine(routine_id: int, routine: Routine, revision: int = Query(ge=1)):
+    require_revision(S.db.update_routine(routine_id, revision, routine.settings()))
+    return {"ok": True}
+
+
+@app.delete("/api/routines/{routine_id}")
+async def delete_routine(routine_id: int, revision: int = Query(ge=1)):
+    require_revision(S.db.delete_routine(routine_id, revision))
+    return {"ok": True}
+
+
+@app.post("/api/routines/{routine_id}/run")
+async def run_routine(routine_id: int, revision: int = Query(ge=1)):
+    _need_connection()
+    if S.routine_start_lock.locked():
+        raise HTTPException(409, "כבר נשלחה בקשת הפעלה")
+    async with S.routine_start_lock:
+        await S.refresh_status()
+        if S.job or S.status.get("in_cleaning") or S.status.get("problem") or S.status.get("state") not in {
+            "idle", "charging", "charging_complete", "sleeping", "standby"
+        }:
+            raise HTTPException(409, "אפשר להפעיל רוטינה כשהרובוט פנוי")
+        saved = next((r for r in S.db.routines() if r["id"] == routine_id), None)
+        require_revision(saved is not None and saved["revision"] == revision)
+        return await clean_rooms(**{k: v for k, v in saved.items() if k not in {"id", "revision", "name"}})
+
+
 @app.post("/api/clean")
 async def clean_rooms(
     rooms: list[int] | None = Body(None),
@@ -424,14 +496,7 @@ async def clean_rooms(
 ):
     """Start a job on the given rooms (or the whole home), with the same options as the official app."""
     _need_connection()
-    if rooms is not None and (not rooms or not set(rooms) <= {r["id"] for r in S.rooms_raw}):
-        raise HTTPException(422, "בחרו חדרים מהמפה הנוכחית")
-    if rooms is None and repeat > 1 and not S.rooms_raw:
-        raise HTTPException(409, "רשימת החדרים עדיין נטענת")
-    if mode not in {"vacuum", "mop", "vac_and_mop", "vac_then_mop"} or fan not in FAN_CODES or route not in ROUTE_CODES:
-        raise HTTPException(422, "הגדרות הניקוי אינן זמינות")
-    if repeat not in (1, 2) or not 1 <= water_level <= 30:
-        raise HTTPException(422, "בדקו את כמות המים ומספר המעברים")
+    validate_clean(rooms, mode, fan, water_level, route, repeat)
     fan_code = FAN_CODES.get(fan, 104)
     route_code = ROUTE_CODES.get(route, 300)
     S.job = None
