@@ -1,0 +1,14 @@
+data/
+__pycache__/
+.venv/
+*.png
+!web/*.png
+.DS_Store
+.env*
+data-demo/
+*.sqlite*
+*.db*
+*.log
+session.json
+notify.json
+rooms.json

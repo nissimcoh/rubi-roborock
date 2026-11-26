@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#10212a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Rubi">
+  <link rel="icon" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/icon-180.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/style.css?v=7">
+  <title>Rubi</title>
+</head>
+<body class="loading">
+  <!-- reusable icons -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-rooms" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 12h7M11 5v14M15 12h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.5 4.5a4.5 4.5 0 0 0-4.2 6.1L4.6 16.3a1.6 1.6 0 0 0 2.3 2.3l5.7-5.7a4.5 4.5 0 0 0 6.1-4.2l-2.6 2.6-2.4-.6-.6-2.4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-dock" viewBox="0 0 24 24"><path d="M6 4h12v9H6zM9 7.5h6M4 20h16M8 13v3.5M16 13v3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-whole" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 4v4M12 16v4M4 12h4M16 12h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-ping" viewBox="0 0 24 24"><path d="M12 13.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M5 19h3.5L18 9.5 14.5 6 5 15.5zM13 7.5l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  </svg>
+
+  <header class="top">
+    <h1 id="robotName">Rubi</h1>
+    <span class="connection"><span class="conn" id="conn"></span><span id="connectionText">מתחבר</span></span>
+  </header>
+
+  <div id="banner" class="banner hidden" role="alert"></div>
+
+  <main>
+    <!-- ================= HOME ================= -->
+    <section class="tab" id="tab-home">
+      <div class="hero"><div class="stage" id="stage" data-mode="loading">
+        <svg class="robot-art" viewBox="0 0 320 300" role="img" aria-labelledby="headline">
+          <defs>
+            <clipPath id="floorClip"><ellipse cx="160" cy="168" rx="150" ry="122"/></clipPath>
+            <radialGradient id="bodyGrad" cx="40%" cy="35%" r="75%">
+              <stop offset="0" stop-color="#eef1f8"/><stop offset="1" stop-color="#b7bfd1"/>
+            </radialGradient>
+            <radialGradient id="plateGrad" cx="40%" cy="30%" r="80%">
+              <stop offset="0" stop-color="#3b424b"/><stop offset="1" stop-color="#20252b"/>
+            </radialGradient>
+          </defs>
+
+          <ellipse class="floor" cx="160" cy="168" rx="150" ry="122"/>
+          <g clip-path="url(#floorClip)">
+            <g class="tiles">
+              <path d="M10 108h300M10 168h300M10 228h300M70 40v260M130 40v260M190 40v260M250 40v260"/>
+            </g>
+            <path class="trail" d="M160 290 C 100 250, 230 230, 170 200 S 110 150, 160 168"/>
+            <g class="dust">
+              <circle cx="112" cy="122" r="2.6"/><circle cx="214" cy="132" r="2"/><circle cx="96" cy="204" r="2.2"/>
+              <circle cx="228" cy="214" r="2.8"/><circle cx="150" cy="248" r="1.8"/><circle cx="196" cy="96" r="2"/>
+            </g>
+          </g>
+
+          <g class="dock">
+            <rect x="112" y="16" width="96" height="56" rx="16" class="dock-body"/>
+            <rect x="124" y="27" width="32" height="22" rx="6" class="tank"/>
+            <rect x="164" y="27" width="32" height="22" rx="6" class="tank dirty"/>
+            <rect x="126" y="64" width="68" height="14" rx="5" class="ramp"/>
+            <circle cx="160" cy="58" r="2.6" class="dock-led"/>
+          </g>
+
+          <circle class="ring-track" cx="160" cy="168" r="94"/>
+          <circle class="ring" id="ring" cx="160" cy="168" r="94" transform="rotate(-90 160 168)"/>
+
+          <g transform="translate(160 168)">
+            <g class="bot">
+              <ellipse class="shadow" cx="4" cy="8" rx="80" ry="76"/>
+              <circle r="78" fill="url(#bodyGrad)" class="shell"/>
+              <path class="bumper" d="M-66 -41 A78 78 0 0 1 66 -41"/>
+              <circle r="61" fill="url(#plateGrad)"/>
+              <circle r="61" class="plate-edge"/>
+              <circle cy="-26" r="19" class="turret"/>
+              <circle cy="-26" r="10" class="lens"/>
+              <circle cy="-26" r="3.4" class="led"/>
+              <rect x="-15" y="24" width="30" height="9" rx="4.5" class="button"/>
+              <g transform="translate(56 -50)">
+                <g class="brush">
+                  <path d="M0 0 L0 -24 M0 0 L20.8 12 M0 0 L-20.8 12"/>
+                  <circle r="5"/>
+                </g>
+              </g>
+              <g class="zz"><text x="34" y="-58">z</text><text x="46" y="-72">z</text></g>
+            </g>
+          </g>
+        </svg>
+      </div>
+
+      <div class="status-copy">
+        <h2 class="headline" id="headline">מתחבר ל-Rubi…</h2>
+        <p class="subline" id="subline"></p>
+        <dl class="facts" id="facts"></dl>
+      </div>
+
+      </div>
+      <div class="controls needs-data">
+        <button class="cta" id="cta">נקה מה שצריך</button>
+        <div class="tools" id="tools"></div>
+      </div>
+
+      <section class="block needs-data" id="dueBlock">
+        <div class="block-head"><h3>הצעה להיום</h3><button class="link" id="suggestToggle">דילוג ל־24 שעות</button></div>
+        <div id="dueList" class="due-list"></div>
+        <p class="hint start">לפי כל כמה זמן בחרתם לנקות כל חדר. משנים בלשונית חדרים.</p>
+      </section>
+
+      <section class="block needs-data" id="alertsBlock">
+        <h3>לטפל בקרוב</h3>
+        <div id="alerts"></div>
+      </section>
+    </section>
+
+    <!-- ================= ROOMS ================= -->
+    <section class="tab hidden" id="tab-rooms">
+      <div class="map-wrap needs-data" id="mapWrap">
+        <img id="mapImg" alt="מפת הבית">
+        <div id="mapLayer"></div>
+      </div>
+      <p class="hint needs-data">בחרו חדרים במפה או ברשימה</p>
+
+      <section class="block needs-data">
+        <div class="block-head"><h3>חדרים</h3><button class="link" id="btnClearSel">ביטול בחירה</button></div>
+        <ul class="rooms" id="roomList"></ul>
+      </section>
+
+      <div class="sticky-cta hidden" id="selCta">
+        <button class="cta" id="btnCleanSel">נקה חדרים נבחרים</button>
+      </div>
+    </section>
+
+    <!-- ================= MAINTENANCE ================= -->
+    <section class="tab hidden" id="tab-maint">
+      <section class="block needs-data">
+        <h3>מצב החלקים</h3>
+        <ul class="maint" id="maintList"></ul>
+        <div class="mi dock-row" id="dockRow"></div>
+        <p class="hint" id="rateHint"></p>
+      </section>
+      <section class="block needs-data">
+        <h3>יומן תחזוקה</h3>
+        <ul class="journal" id="journal"></ul>
+      </section>
+      <section class="block needs-data">
+        <h3>עד היום</h3>
+        <div class="stats" id="stats"></div>
+      </section>
+      <section class="block needs-data" id="notifyBlock">
+        <h3>התראות לטלפון</h3>
+        <div class="notify">
+          <p>תקבלו הודעה כש-Rubi נתקע, כשהוא לא מחובר, כשצריך למלא מים או לטפל בחלק, וכשהוא מסיים לנקות.</p>
+          <ol>
+            <li>מתקינים באייפון את האפליקציה <b>ntfy</b> מה-App Store (חינם).</li>
+            <li>לוחצים + ומוסיפים את הנושא הזה:</li>
+          </ol>
+          <span class="topic" id="topic">…</span>
+          <div class="row">
+            <button class="btn2" id="btnCopyTopic">העתק</button>
+            <button class="btn2 primary" id="btnTestNotify">שלח התראת ניסיון</button>
+          </div>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <nav class="tabs" aria-label="ניווט">
+    <a href="#home" data-tab="home" class="active"><svg><use href="#i-home"/></svg>בית</a>
+    <a href="#rooms" data-tab="rooms"><svg><use href="#i-rooms"/></svg>חדרים</a>
+    <a href="#maint" data-tab="maint"><svg><use href="#i-wrench"/></svg>תחזוקה<span class="badge hidden" id="maintBadge"></span></a>
+  </nav>
+
+  <!-- "how to clean" sheet, opened before every job -->
+  <div class="sheet-backdrop hidden" id="sheetBackdrop"></div>
+  <div class="sheet hidden" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <div class="sheet-grip"></div>
+    <h2 id="sheetTitle">לנקות</h2>
+    <p class="sheet-sub" id="sheetSub"></p>
+    <div class="pref">
+      <div class="seg" data-sheet="mode">
+        <button data-val="vac_then_mop">קודם שאיבה</button>
+        <button data-val="vac_and_mop">ביחד</button>
+        <button data-val="mop">רק שטיפה</button>
+        <button data-val="vacuum">רק שאיבה</button>
+      </div>
+      <p class="mode-desc" id="modeDesc"></p>
+    </div>
+    <details id="advanced"><summary>אפשרויות ניקוי מתקדמות</summary>
+    <div class="pref" id="sheetFan">
+      <div class="pref-label">עוצמת שאיבה <b id="fanName"></b></div>
+      <div class="seg small" data-sheet="fan"></div>
+    </div>
+    <div class="pref" id="sheetWater">
+      <div class="pref-label">כמות מים <b id="waterName"></b></div>
+      <div class="slider-row">
+        <span class="drop small" aria-hidden="true"></span>
+        <input type="range" min="1" max="30" step="1" id="waterRange" aria-label="כמות מים">
+        <span class="drop" aria-hidden="true"></span>
+      </div>
+      <p class="warn hidden" id="waterWarn">הרבה מים יכולים להשאיר סימנים ולגרום לו להחליק</p>
+    </div>
+    <div class="pref" id="sheetRepeat">
+      <div class="pref-label">כמה פעמים לעבור</div>
+      <div class="seg small" data-sheet="repeat"></div>
+    </div>
+    <div class="pref" id="sheetRoute">
+      <div class="pref-label">מסלול <b id="routeName"></b></div>
+      <div class="seg small" data-sheet="route"></div>
+    </div>
+    </details>
+    <button class="cta" id="sheetGo">התחל</button>
+    <button class="link sheet-cancel" id="sheetCancel">ביטול</button>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+  <script src="/app.js?v=7"></script>
+</body>
+</html>

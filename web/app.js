@@ -1,0 +1,590 @@
+"use strict";
+
+const MODE_HE = { vacuum: "שאיבה", vac_and_mop: "שאיבה ושטיפה", mop: "שטיפה" };
+const FREQS = [0.5, 1, 2, 3, 4, 7, 14];
+const FAN_HE = { quiet: "שקט", balanced: "רגיל", turbo: "טורבו", max: "חזק", max_plus: "מקס+" };
+const WATER_HE = { low: "מעט", medium: "בינוני", high: "הרבה", extreme: "מקסימום" };
+const WATER_ALL_HE = { slight: "מעט מאוד", low: "מעט", gentle: "עדין", medium: "בינוני", moderate: "בינוני+", high: "הרבה", extreme: "מקסימום" };
+const FAN_ALL_HE = { ...FAN_HE, off: "כבויה", smart_mode: "חכמה", custom: "מותאמת" };
+const MODE_VERB = { vacuum: "שואב", vac_and_mop: "שואב ושוטף", mop: "שוטף", vac_then_mop: "שואב ואז שוטף" };
+const MODE_DESC = {
+  vac_then_mop: "קודם שואב את הכל, חוזר לתחנה ואז יוצא לשטוף. הכי יסודי.",
+  vac_and_mop: "שואב ושוטף באותו מעבר. מתאים לניקוי יומי.",
+  mop: "רק שטיפה, בלי שאיבה. לפעם אחת.",
+  vacuum: "רק שאיבה, המגבים לא יורדים. לפעם אחת.",
+};
+const ROUTE_HE = { fast: "מהיר", standard: "רגיל", deep_plus: "יסודי" };
+const WATER_RANGES = [[3, "מעט מאוד"], [7, "מעט"], [12, "עדין"], [17, "בינוני"], [22, "בינוני+"], [27, "הרבה"], [30, "מקסימום"]];
+const waterName = (lvl) => (WATER_RANGES.find(([max]) => lvl <= max) || [0, "מקסימום"])[1];
+const waterLevelOf = (s) => (s.water_code > 220 ? s.water_code - 220 : 15);
+
+/** e.g. "שואב בעוצמת טורבו ושוטף, מים: הרבה (26), מסלול רגיל" */
+function howText(s) {
+  const fan = FAN_ALL_HE[s.fan] || s.fan;
+  const lvl = waterLevelOf(s);
+  const water = s.water_code > 220 ? `${waterName(lvl)} (${lvl})` : (WATER_ALL_HE[s.water] || s.water);
+  const route = ROUTE_HE[s.route] ? `, מסלול ${ROUTE_HE[s.route]}` : "";
+  if (s.mode === "vacuum") return `שואב בעוצמת ${fan}${route}`;
+  if (s.mode === "mop") return `שוטף, מים: ${water}${route}`;
+  if (s.mode === "vac_and_mop") return `שואב בעוצמת ${fan} ושוטף, מים: ${water}${route}`;
+  return MODE_HE[s.mode] || "";
+}
+const RING_LEN = 2 * Math.PI * 94;
+
+let state = null;
+let mapMeta = null;
+const selected = new Set();
+let currentTab = "home";
+let connectionLost = true;
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function toast(msg, ms = 2600) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.classList.remove("hidden");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.classList.add("hidden"), ms);
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    headers: { "Content-Type": "application/json" },
+    ...opts,
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  if (!res.ok) {
+    let detail = res.statusText;
+    try { detail = (await res.json()).detail || detail; } catch {}
+    throw new Error(detail);
+  }
+  return res.json();
+}
+
+// ---------------------------------------------------------------- wording
+/** Hebrew definite article: "מטבח" -> "המטבח", but "החדר של הילדים" stays. */
+const def = (name) => {
+  if (!/^[א-ת]/.test(name) || name.startsWith("ה")) return name;
+  const w = name.split(" ");
+  // construct-state names: "חדר אורחים" -> "חדר האורחים", "פינת אוכל" -> "פינת האוכל"
+  if (w.length === 2 && ["חדר", "פינת", "חדרון"].includes(w[0]) && !w[1].startsWith("ה")) return `${w[0]} ה${w[1]}`;
+  return `ה${name}`;
+};
+function joinHe(list) {
+  const d = list.map(def);
+  if (d.length <= 1) return d.join("");
+  return `${d.slice(0, -1).join(", ")} ו${d[d.length - 1]}`;
+}
+function agoShort(ts) {
+  if (!ts) return null;
+  const d = (Date.now() / 1000 - ts) / 86400;
+  if (d < 1 / 24) return "עכשיו";
+  if (d < 1) return `לפני ${Math.max(1, Math.round(d * 24))} שע׳`;
+  if (d < 1.5) return "אתמול";
+  if (d > 30) return "לפני יותר מחודש";
+  return `לפני ${Math.round(d)} ימים`;
+}
+function freqText(n) {
+  return { 0.5: "פעמיים ביום", 1: "כל יום", 7: "פעם בשבוע", 14: "פעם בשבועיים" }[n] || `כל ${n} ימים`;
+}
+function whenText(days) {
+  if (days === null || days === undefined) return "";
+  if (days <= 0) return "עכשיו";
+  if (days === 1) return "מחר";
+  if (days < 14) return `בעוד ${days} ימים`;
+  if (days < 60) return `בעוד ${Math.round(days / 7)} שבועות`;
+  return `בעוד ${Math.round(days / 30)} חודשים`;
+}
+
+/** Decide which picture + headline describes the robot right now. */
+function describe(st) {
+  const s = st.status;
+  const roomsById = Object.fromEntries(st.rooms.map((r) => [r.id, r.name]));
+  const current = (st.current_rooms || []).map((id) => roomsById[id]).filter(Boolean);
+
+  if (s.problem) {
+    return { mode: "error", head: "Rubi צריך עזרה", sub: s.problem };
+  }
+  switch (s.state) {
+    case "returning_home": case "docking":
+      return { mode: "returning", head: "חוזר לתחנה", sub: "סיים לנקות, בדרך הביתה" };
+    case "paused":
+      return { mode: "paused", head: "מושהה", sub: `ימשיך מאותה נקודה: ${howText(s)}` };
+    case "emptying_the_bin":
+      return { mode: "dockbusy", head: "מרוקן אבק לתחנה", sub: "עוד כמה שניות וזה נגמר" };
+    case "washing_the_mop": case "washing_the_mop_2": case "back_to_dock_washing_duster": case "going_to_wash_the_mop":
+      return { mode: "dockbusy", head: "שוטף את המגבים", sub: "התחנה מנקה את המגבים במים נקיים" };
+    case "error":
+      return { mode: "error", head: "Rubi צריך עזרה", sub: "יש תקלה. כדאי לבדוק אותו." };
+    case "device_offline":
+      return { mode: "error", head: "Rubi לא מחובר", sub: "בדקו שהוא דלוק ומחובר ל-Wi-Fi" };
+  }
+  if (s.job_phase === 1 && !s.in_cleaning) {
+    return { mode: "dockbusy", head: "סיים לשאוב, עכשיו שטיפה", sub: "שוטף את המגבים ויוצא לשלב השני" };
+  }
+  if (s.in_cleaning && s.job_phase) {
+    const where = current.length ? ` את ${joinHe(current)}` : "";
+    const verb = s.job_phase === 1 ? "שואב" : "שוטף";
+    return { mode: "cleaning", head: `שלב ${s.job_phase} מתוך 2: ${verb}${where}`, sub: howText(s) };
+  }
+  if (s.in_cleaning) {
+    const head = current.length ? `מנקה את ${joinHe(current)}` : s.state === "cleaning" ? "מנקה את כל הבית" : "מנקה";
+    return { mode: "cleaning", head, sub: howText(s) };
+  }
+  if (s.charging || s.state === "charging" || s.state === "charging_complete") {
+    const full = s.battery >= 100;
+    const last = st.last_clean ? agoShort(st.last_clean.end || st.last_clean.begin) : null;
+    return {
+      mode: "docked", full,
+      head: full ? "בבית ומוכן לעבודה" : `נטען, ${s.battery}%`,
+      sub: last ? `ניקוי אחרון: ${last}` : "",
+    };
+  }
+  return { mode: "idle", full: false, head: "ממתין", sub: "לא על התחנה" };
+}
+
+// ---------------------------------------------------------------- render
+function render() {
+  if (!state) return;
+  document.body.classList.remove("loading");
+  const offline = Boolean(state.error || state.status.state === "device_offline");
+  connectionLost = offline;
+  $("conn").className = offline ? "conn bad" : "conn ok";
+  $("connectionText").textContent = offline ? "מנותק" : state.demo ? "מצב הדגמה" : "מחובר";
+  $("notifyBlock").hidden = state.demo;
+  const s = state.status;
+  $("robotName").textContent = state.name;
+
+  const d = describe(state);
+  const stage = $("stage");
+  stage.dataset.mode = d.mode;
+  stage.classList.toggle("full", !!d.full);
+  $("ring").style.strokeDasharray = `${(RING_LEN * s.battery) / 100} ${RING_LEN}`;
+  $("headline").textContent = d.head;
+  $("subline").textContent = d.sub;
+
+  const facts = [];
+  if (d.mode === "cleaning" || d.mode === "paused") {
+    facts.push([Math.round(s.clean_time / 60), "דקות"], [s.clean_area, "מ״ר"], [`${s.battery}%`, "סוללה"]);
+  } else {
+    const last = state.last_clean ? agoShort(state.last_clean.end || state.last_clean.begin) : "–";
+    facts.push([`${s.battery}%`, "סוללה"], [last, "ניקוי אחרון"]);
+    const urgent = state.maintenance.filter((m) => m.level === "overdue" || m.level === "soon").length;
+    facts.push([urgent || "הכל תקין", urgent ? "לטפל" : "תחזוקה"]);
+  }
+  $("facts").innerHTML = facts.map(([v, l]) => `<div><dt>${l}</dt><dd>${esc(v)}</dd></div>`).join("");
+
+  // banner: only for things the family must act on
+  const problems = [];
+  if (s.water_shortage) problems.push("המיכל של המים הנקיים ריק. צריך למלא אותו.");
+  if (s.dirty_water_box === "full_not_installed") problems.push("בדקו אם מיכל המים המלוכלכים מלא או חסר.");
+  if (s.dirty_water_box === "drain_error") problems.push("התחנה מדווחת על בעיית ניקוז.");
+  if (offline) problems.push("אין קשר עם הרובוט. מוצגים הנתונים האחרונים שהתקבלו.");
+  $("banner").textContent = problems.join(" ");
+  $("banner").classList.toggle("hidden", problems.length === 0);
+
+  renderControls(d);
+  renderDue();
+  renderAlerts();
+  if (currentTab === "rooms") renderRooms();
+  if (currentTab === "maint") renderMaint();
+}
+
+const TOOL = {
+  whole: '<button class="tool" data-open="whole"><svg><use href="#i-whole"/></svg><span>כל הבית</span></button>',
+  home: '<button class="tool" data-cmd="home"><svg><use href="#i-dock"/></svg><span>לתחנה</span></button>',
+  locate: '<button class="tool" data-cmd="locate"><svg><use href="#i-ping"/></svg><span>איפה אתה?</span></button>',
+  cancel: '<button class="tool danger" data-cmd="cancel" data-confirm="לבטל את הניקוי ולהחזיר את Rubi לתחנה?"><svg><use href="#i-stop"/></svg><span>בטל וחזור</span></button>',
+};
+
+function renderControls(d) {
+  const cta = $("cta");
+  const due = suggestions();
+  cta.classList.remove("secondary");
+  let tools = [TOOL.whole, TOOL.home, TOOL.locate];
+  if (d.mode === "error") {
+    cta.textContent = "טיפלתי, אפשר להמשיך";
+    cta.dataset.action = "resolve";
+    tools = [TOOL.cancel, TOOL.home, TOOL.locate];
+  } else if (d.mode === "cleaning") {
+    cta.textContent = "השהה";
+    cta.dataset.action = "pause";
+    cta.classList.add("secondary");
+    tools = [TOOL.cancel, TOOL.locate];
+  } else if (d.mode === "paused") {
+    cta.textContent = "המשך לנקות";
+    cta.dataset.action = "start";
+    tools = [TOOL.cancel, TOOL.home, TOOL.locate];
+  } else if (d.mode === "returning") {
+    cta.textContent = "עצור כאן";
+    cta.dataset.action = "stop";
+    cta.classList.add("secondary");
+    tools = [TOOL.locate];
+  } else if (due.length) {
+    const sug = suggestions();
+    cta.textContent = sug.length === 1 ? `נקה את ${def(sug[0].name)}` : "נקה את ההצעה להיום";
+    cta.dataset.action = "due";
+  } else {
+    cta.textContent = "לנקות את הבית";
+    cta.dataset.action = "whole";
+  }
+  const html = tools.join("");
+  if ($("tools").innerHTML !== html) $("tools").innerHTML = html;
+  $("tools").style.gridTemplateColumns = `repeat(${tools.length}, 1fr)`;
+  const homeBtn = document.querySelector('#tools [data-cmd="home"]');
+  if (homeBtn) homeBtn.disabled = d.mode === "docked" || d.mode === "dockbusy";
+}
+
+// ---------------------------------------------------------------- "how to clean" sheet
+const sheet = { rooms: null, mode: "vac_and_mop", fan: "max", water: 15, route: "standard", repeat: 1 };
+
+function openSheet(roomIds) {
+  if (connectionLost) return toast("ממתינים לחידוש הקשר עם הרובוט");
+  if (!state || (roomIds && !roomIds.length)) return;
+  const s = state.status;
+  $("advanced").open = false;
+  sheet.rooms = roomIds;
+  sheet.mode = ["vacuum", "vac_and_mop", "mop"].includes(s.mode) ? s.mode : "vac_and_mop";
+  sheet.fan = FAN_HE[s.fan] ? s.fan : "max";
+  sheet.water = waterLevelOf(s);
+  sheet.route = ROUTE_HE[s.route] ? s.route : "standard";
+  sheet.repeat = 1;
+  const names = sheet.rooms ? state.rooms.filter((r) => sheet.rooms.includes(r.id)).map((r) => r.name) : [];
+  $("sheetTitle").textContent = sheet.rooms ? `לנקות את ${joinHe(names)}` : "לנקות את כל הבית";
+  $("sheetSub").textContent = sheet.rooms ? (names.length > 1 ? `${names.length} חדרים` : "חדר אחד") : "כל החדרים במפה";
+  renderSheet();
+  sheet.opener = document.activeElement;
+  $("sheet").classList.remove("hidden");
+  for (const el of document.querySelectorAll("main, .tabs, .top")) el.inert = true;
+  $("sheetGo").focus();
+  $("sheetBackdrop").classList.remove("hidden");
+}
+function closeSheet() {
+  if ($("sheet").classList.contains("hidden")) return;
+  for (const el of document.querySelectorAll("main, .tabs, .top")) el.inert = false;
+  $("sheet").classList.add("hidden");
+  $("sheetBackdrop").classList.add("hidden");
+  sheet.opener?.focus();
+}
+function renderSheet() {
+  const m = sheet.mode;
+  const fanOpts = ["quiet", "balanced", "turbo", "max"].concat(m === "vacuum" ? ["max_plus"] : []);
+  if (!fanOpts.includes(sheet.fan)) sheet.fan = "max";
+  if (m === "vac_then_mop") sheet.repeat = 1;
+  const seg = (key, opts, labels) => {
+    document.querySelector(`[data-sheet="${key}"]`).innerHTML =
+      opts.map((o) => `<button data-val="${o}" class="${String(o) === String(sheet[key]) ? "on" : ""}">${labels[o]}</button>`).join("");
+  };
+  document.querySelectorAll('[data-sheet="mode"] button').forEach((b) => b.classList.toggle("on", b.dataset.val === m));
+  $("modeDesc").textContent = MODE_DESC[m];
+  seg("fan", fanOpts, FAN_HE);
+  seg("repeat", [1, 2], { 1: "פעם אחת", 2: "פעמיים" });
+  seg("route", ["fast", "standard", "deep_plus"], ROUTE_HE);
+  $("fanName").textContent = FAN_HE[sheet.fan];
+  $("routeName").textContent = ROUTE_HE[sheet.route];
+  $("waterRange").value = sheet.water;
+  $("waterName").textContent = `${waterName(sheet.water)} (${sheet.water})`;
+  $("waterWarn").classList.toggle("hidden", sheet.water < 25);
+  $("sheetFan").classList.toggle("hidden", m === "mop");
+  $("sheetWater").classList.toggle("hidden", m === "vacuum");
+  $("sheetRepeat").classList.toggle("hidden", m === "vac_then_mop");
+  $("sheetGo").textContent = { vacuum: "להתחיל שאיבה", mop: "להתחיל שטיפה", vac_and_mop: "להתחיל שאיבה ושטיפה", vac_then_mop: "להתחיל בשאיבה" }[m];
+}
+$("waterRange").addEventListener("input", (e) => {
+  sheet.water = Number(e.target.value);
+  $("waterName").textContent = `${waterName(sheet.water)} (${sheet.water})`;
+  $("waterWarn").classList.toggle("hidden", sheet.water < 25);
+});
+
+/** Up to three rooms worth cleaning today, most overdue first. */
+const suggestions = () => state.suggestions_paused ? [] : state.rooms.filter((r) => r.due).slice(0, 3);
+
+function renderDue() {
+  const sug = suggestions();
+  $("suggestToggle").textContent = state.suggestions_paused ? "הצגת הצעות" : "דילוג ל־24 שעות";
+  $("suggestToggle").hidden = !state.suggestions_paused && !sug.length;
+  $("dueList").innerHTML = state.suggestions_paused ? '<p class="all-clean">ההצעות בהפסקה. אפשר לבחור חדר בכל רגע.</p>' : sug.length
+    ? sug.map((r) => {
+        const last = agoShort(r.last_cleaned);
+        return `<button class="room-chip" data-quick="${r.id}">${esc(r.name)}${last ? `<small>נוקה ${last}</small>` : ""}</button>`;
+      }).join("")
+    : `<p class="all-clean">אין צורך לנקות היום. הכל לפי התכנון.</p>`;
+}
+
+function renderAlerts() {
+  const alerts = state.maintenance.filter((m) => m.level === "overdue" || m.level === "soon");
+  $("alertsBlock").classList.toggle("hidden", alerts.length === 0);
+  $("alerts").innerHTML = alerts.map((m) => `
+    <a class="alert" href="#maint">
+      <span class="mark ${m.level}">!</span>
+      <div><b>${esc(m.action)}</b><span>${m.level === "overdue" ? "עבר הזמן" : whenText(m.days_left)}</span></div>
+    </a>`).join("");
+  const badge = $("maintBadge");
+  badge.textContent = alerts.length;
+  badge.classList.toggle("hidden", alerts.length === 0);
+}
+
+function renderRooms() {
+  for (const id of selected) if (!state.rooms.some(r => r.id === id)) selected.delete(id);
+  $("roomList").innerHTML = state.rooms.map((r) => {
+    const last = agoShort(r.last_cleaned);
+    return `
+    <li class="room ${selected.has(r.id) ? "sel" : ""}" data-room="${r.id}">
+      <span class="tick"><svg><use href="#i-check"/></svg></span>
+      <div class="room-main">
+        <div class="room-name">${esc(r.name)}<button class="icon-btn" data-rename="${r.id}" aria-label="שינוי שם"><svg><use href="#i-edit"/></svg></button></div>
+        <div class="room-meta">${r.due ? '<span class="due">כדאי לנקות היום</span>, ' : ""}${last ? `נוקה ${last}` : "עוד אין נתון"}</div>
+      </div>
+      <select class="freq" data-freq="${r.id}" aria-label="כל כמה זמן לנקות">
+        ${FREQS.map((f) => `<option value="${f}" ${f === r.every_days ? "selected" : ""}>${freqText(f)}</option>`).join("")}
+      </select>
+    </li>`;
+  }).join("");
+  renderMapLayer();
+  const n = selected.size;
+  $("selCta").classList.toggle("hidden", n === 0);
+  $("btnCleanSel").textContent = n === 1
+    ? `נקה את ${def(state.rooms.find((r) => selected.has(r.id)).name)}`
+    : `נקה ${n} חדרים`;
+}
+
+function renderMapLayer() {
+  const layer = $("mapLayer");
+  if (!mapMeta || !state) { layer.innerHTML = ""; return; }
+  const byId = Object.fromEntries(state.rooms.map((r) => [r.id, r]));
+  const pos = (p) => `left:${(100 * p.x) / mapMeta.width}%;top:${(100 * p.y) / mapMeta.height}%`;
+  let html = (mapMeta.rooms || []).filter((p) => byId[p.id]).map((p) => {
+    const r = byId[p.id];
+    return `<button class="pin ${selected.has(r.id) ? "sel" : ""} ${r.due ? "due" : ""}" style="${pos(p)}" data-room="${r.id}">${esc(r.name)}</button>`;
+  }).join("");
+  if (mapMeta.robot) html += `<div class="robot-pin" style="${pos(mapMeta.robot)}" aria-label="הרובוט"></div>`;
+  layer.innerHTML = html;
+}
+
+function gauge(pct, level) {
+  const r = 22, len = 2 * Math.PI * r;
+  const color = { overdue: "var(--red)", soon: "var(--amber)", plan: "var(--amber)", ok: "var(--accent)" }[level];
+  return `<div class="gauge"><svg viewBox="0 0 52 52"><circle class="track" cx="26" cy="26" r="${r}"/>
+    <circle class="val" cx="26" cy="26" r="${r}" stroke="${color}" stroke-dasharray="${(len * Math.max(pct, 3)) / 100} ${len}"/></svg>
+    <span>${pct}%</span></div>`;
+}
+
+function renderMaint() {
+  const unitHe = { hours: "שעות", washes: "שטיפות", times: "ריקונים" };
+  $("maintList").innerHTML = state.maintenance.map((m) => {
+    const when = m.level === "overdue" ? "עבר הזמן" : (m.days_left != null ? whenText(m.days_left) : "");
+    const sub = m.left <= 0 ? `חרג ב-${Math.abs(m.left)} ${unitHe[m.unit]}` : `נשארו ${m.left} מתוך ${m.total} ${unitHe[m.unit]}`;
+    return `
+    <li class="mi">
+      ${gauge(m.percent, m.level)}
+      <div class="mi-main">
+        <div class="mi-title">${esc(m.label)}</div>
+        <div class="mi-when ${m.level}">${when}</div>
+        <div class="mi-sub">${sub}</div>
+      </div>
+      ${m.resettable ? `<button class="done-btn" data-reset="${m.key}">טופל</button>` : ""}
+    </li>`;
+  }).join("");
+
+  const dock = state.dock || {};
+  const bagStates = { okay: "תקינה", full: "השקית מלאה", not_installed: "יש לבדוק שהשקית מותקנת" };
+  const bagText = bagStates[dock.dust_bag] || "מצב השקית אינו ידוע";
+  let count = "טרם התקבל מונה ריקונים";
+  if (dock.empties_since_change != null) count = `${dock.empties_since_change} ריקונים מאז ההחלפה שתועדה`;
+  else if (dock.empties != null) count = `${dock.empties} ריקונים במונה התחנה`;
+  $("dockRow").innerHTML = `<div class="mi-main"><div class="mi-title">שקית האבק בתחנה</div>
+    <div class="mi-when">${bagText}</div><div class="mi-sub">${count}</div></div>
+    <button class="done-btn" data-bag-change>החלפנו שקית</button>`;
+  const events = state.maintenance_history || [];
+  const labels = Object.fromEntries(state.maintenance.map(item => [item.key, item.label]));
+  const dateFormat = new Intl.DateTimeFormat("he-IL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  $("journal").innerHTML = events.length ? events.map(event =>
+    `<li><b>${event.part === "dust_bag" ? "החלפת שקית אבק" : esc(labels[event.part] || "טיפול בחלק")}</b>
+    <time>${dateFormat.format(event.ts * 1000)}</time></li>`).join("")
+    : "<li>כשתסמנו טיפול או החלפת שקית, התאריך יופיע כאן בשני הטלפונים.</li>";
+
+  const u = state.usage;
+  $("rateHint").textContent = u.cleans
+    ? `התחזית מבוססת על ${u.cleans} ניקויים ב-${Math.round(u.days)} הימים האחרונים, בממוצע ${Math.round(u.hours * 60)} דקות ביום.`
+    : "התחזית תופיע אחרי שייאספו כמה ניקויים.";
+  $("stats").innerHTML = `
+    <div class="stat"><b>${u.total_cleans ?? "–"}</b><span>ניקויים</span></div>
+    <div class="stat"><b>${u.total_hours ?? "–"}</b><span>שעות עבודה</span></div>
+    <div class="stat"><b>${u.total_area ? Math.round(u.total_area).toLocaleString("he-IL") : "–"}</b><span>מ״ר שנוקו</span></div>
+    <div class="stat"><b>${u.cleans ? (u.cleans / Math.max(u.days, 1) * 7).toFixed(1) : "–"}</b><span>ניקויים בשבוע</span></div>`;
+}
+
+// ---------------------------------------------------------------- data
+let readSequence = 0;
+let pendingReads = 0;
+async function loadState(force = false) {
+  if (pendingReads && !force) return;
+  const sequence = ++readSequence;
+  pendingReads++;
+  try {
+    const snapshot = await api("/api/state");
+    if (sequence !== readSequence) return;
+    state = snapshot;
+    loadState.fails = 0;
+    render();
+  } catch (e) {
+    if (sequence !== readSequence) return;
+    loadState.fails = (loadState.fails || 0) + 1;
+    connectionLost = true;
+    if (!state) {
+      $("headline").textContent = loadState.fails > 6 ? "לא מצליח להתחבר ל-Rubi" : "מתחבר ל-Rubi…";
+      $("subline").textContent = loadState.fails > 6 ? e.message : "זה יכול לקחת עד דקה";
+    } else {
+      $("conn").className = "conn bad";
+      $("connectionText").textContent = "מנותק";
+      $("banner").textContent = "אין קשר עם השרת. מוצגים הנתונים מהחיבור האחרון.";
+      $("banner").classList.remove("hidden");
+    }
+  } finally {
+    pendingReads--;
+  }
+}
+let loadingMap = false;
+async function loadMap() {
+  if (loadingMap) return;
+  loadingMap = true;
+  try {
+    mapMeta = await api("/api/map.json");
+    const img = $("mapImg");
+    const src = `/api/map.png?v=${mapMeta.version}`;
+    if (img.getAttribute("src") !== src) img.src = src;
+    renderMapLayer();
+  } catch { /* Room selection also works from the list. */ }
+  finally { loadingMap = false; }
+}
+
+// ---------------------------------------------------------------- actions
+let actionPending = false;
+async function run(label, fn) {
+  if (connectionLost) return toast("ממתינים לחידוש הקשר עם הרובוט");
+  if (actionPending) return;
+  actionPending = true;
+  try {
+    await fn();
+    toast(label);
+    await loadState(true);
+  } catch (e) {
+    toast(`לא הצליח: ${e.message}`, 4000);
+  } finally {
+    actionPending = false;
+  }
+}
+const CMD_TOAST = { start: "ממשיך לנקות", pause: "הושהה", home: "חוזר לתחנה", locate: "Rubi מצפצף", stop: "נעצר", cancel: "הניקוי בוטל, חוזר לתחנה" };
+const cmd = (c) => run(CMD_TOAST[c], () => api(`/api/cmd/${c}`, { method: "POST" }));
+
+$("cta").onclick = () => {
+  const a = $("cta").dataset.action;
+  if (a === "due") return openSheet(suggestions().map((r) => r.id));
+  if (a === "whole") return openSheet(null);
+  if (a === "resolve") return run("סומן כטופל", () => api("/api/resolve", { method: "POST" }));
+  cmd(a);
+};
+
+document.addEventListener("click", (ev) => {
+  const sheetBtn = ev.target.closest("[data-sheet] button");
+  if (sheetBtn) {
+    const key = sheetBtn.parentElement.dataset.sheet;
+    sheet[key] = key === "repeat" ? Number(sheetBtn.dataset.val) : sheetBtn.dataset.val;
+    return renderSheet();
+  }
+  const opener = ev.target.closest("[data-open]");
+  if (opener) return openSheet(null);
+  const tool = ev.target.closest("[data-cmd]");
+  if (tool) {
+    if (tool.dataset.confirm && !confirm(tool.dataset.confirm)) return;
+    return cmd(tool.dataset.cmd);
+  }
+  const quick = ev.target.closest("[data-quick]");
+  if (quick) return openSheet([Number(quick.dataset.quick)]);
+  if (ev.target.closest("[data-bag-change]")) {
+    if (confirm("לתעד שהחלפתם עכשיו את שקית האבק?")) {
+      return run("ההחלפה נשמרה ביומן", () => api("/api/maintenance/dust-bag/replacement", { method: "POST" }));
+    }
+    return;
+  }
+  const reset = ev.target.closest("[data-reset]");
+  if (reset) {
+    const m = state.maintenance.find((x) => x.key === reset.dataset.reset);
+    if (!confirm(`לסמן ש"${m.label}" טופל? המונה יתאפס.`)) return;
+    return run("סומן כטופל", () => api(`/api/maintenance/${m.key}/reset`, { method: "POST" }));
+  }
+  const ren = ev.target.closest("[data-rename]");
+  if (ren) {
+    const r = state.rooms.find((x) => x.id === Number(ren.dataset.rename));
+    const name = prompt("שם החדר:", r.name);
+    if (name && name.trim()) run("השם נשמר", () => api(`/api/rooms/${r.id}`, { method: "PUT", body: { name } }));
+    return;
+  }
+  if (ev.target.closest("select")) return;
+  const room = ev.target.closest("[data-room]");
+  if (room) {
+    const id = Number(room.dataset.room);
+    selected.has(id) ? selected.delete(id) : selected.add(id);
+    renderRooms();
+  }
+});
+
+document.addEventListener("change", (ev) => {
+  const sel = ev.target.closest("[data-freq]");
+  if (!sel) return;
+  run("נשמר", () => api(`/api/rooms/${sel.dataset.freq}`, { method: "PUT", body: { every_days: Number(sel.value) } }));
+});
+
+$("btnCleanSel").onclick = () => openSheet([...selected]);
+$("sheetCancel").onclick = closeSheet;
+$("sheetBackdrop").onclick = closeSheet;
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet(); });
+$("sheetGo").onclick = () => {
+  const body = { rooms: sheet.rooms, mode: sheet.mode, fan: sheet.fan, water_level: sheet.water,
+                 route: sheet.route, repeat: sheet.repeat };
+  const label = sheet.mode === "mop" ? "יוצא לשטוף" : "יוצא לנקות";
+  closeSheet();
+  run(label, async () => {
+    await api("/api/clean", { method: "POST", body });
+    if (body.rooms) { selected.clear(); renderRooms(); }
+  });
+};
+$("suggestToggle").onclick = () => {
+  const paused = !state.suggestions_paused;
+  run(paused ? "ההצעות יחזרו בעוד 24 שעות" : "ההצעות חזרו", () => api("/api/suggestions", { method: "PUT", body: { paused } }));
+};
+$("btnClearSel").onclick = () => { selected.clear(); renderRooms(); };
+
+// ---------------------------------------------------------------- notifications
+async function loadNotify() {
+  try {
+    const n = await api("/api/notify");
+    $("topic").textContent = n.topic;
+  } catch {}
+}
+$("btnCopyTopic").onclick = async () => {
+  try { await navigator.clipboard.writeText($("topic").textContent); toast("הועתק"); }
+  catch { toast("סמנו את הטקסט והעתיקו ידנית"); }
+};
+$("btnTestNotify").onclick = () => run("נשלחה התראת ניסיון", () => api("/api/notify/test", { method: "POST" }));
+
+// ---------------------------------------------------------------- tabs
+function showTab(name) {
+  currentTab = ["home", "rooms", "maint"].includes(name) ? name : "home";
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("hidden", t.id !== `tab-${currentTab}`));
+  document.querySelectorAll(".tabs a").forEach((a) => a.classList.toggle("active", a.dataset.tab === currentTab));
+  if (state && currentTab === "rooms") renderRooms();
+  if (state && currentTab === "maint") renderMaint();
+  if (currentTab === "rooms") loadMap();
+  if (currentTab === "maint" && !state?.demo) loadNotify();
+  window.scrollTo(0, 0);
+}
+window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
+showTab(location.hash.slice(1));
+
+// ---------------------------------------------------------------- polling
+loadState();
+setInterval(() => { if (!document.hidden) loadState(); }, 8000);
+setInterval(() => { if (!document.hidden && currentTab === "rooms") loadMap(); }, 20000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) loadState(); });

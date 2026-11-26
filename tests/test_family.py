@@ -1,0 +1,77 @@
+import asyncio
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+from fastapi import HTTPException
+
+# Import the app with an isolated database and synthetic device.
+scratch = tempfile.TemporaryDirectory()
+with patch.dict(os.environ, {"ROBOROCK_MOCK": "1", "RUBI_DATA": scratch.name}):
+    from server import app
+from server.db import DB
+
+
+class FamilyFlows(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        data = patch.object(app, "DATA", Path(self.directory.name))
+        data.start()
+        self.addCleanup(data.stop)
+        self.state = app.State()
+        singleton = patch.object(app, "S", self.state)
+        singleton.start()
+        self.addCleanup(singleton.stop)
+        self.addCleanup(self.state.db.conn.close)
+        self.state.connected = True
+        await self.state.refresh_status()
+        await self.state.refresh_heavy()
+
+    async def test_empty_or_unknown_room_selection_never_starts_robot(self):
+        for rooms in ([], [999]):
+            with self.assertRaises(HTTPException):
+                await app.clean_rooms(rooms, "vacuum", "max", 15, "standard", 1)
+        self.assertEqual((await self.state.robot.status())["state"], "charging")
+
+    async def test_concurrent_map_requests_share_one_load(self):
+        original = self.state.robot.map
+        async def slow_map():
+            await asyncio.sleep(0)
+            return await original()
+        with patch.object(self.state.robot, "map", AsyncMock(side_effect=slow_map)) as fetch:
+            await asyncio.gather(self.state.refresh_map(), self.state.refresh_map())
+            fetch.assert_awaited_once()
+        self.assertTrue(self.state.map_png.startswith(b"\x89PNG"))
+        self.assertEqual(len(self.state.map_meta["rooms"]), 4)
+
+    async def test_bag_baseline_and_journal_survive_restart(self):
+        await app.record_bag_change()
+        reopened = DB(Path(self.directory.name) / "history.db")
+        self.addCleanup(reopened.conn.close)
+        self.assertEqual(reopened.maintenance_history()[0]["part"], "dust_bag")
+        self.assertEqual(reopened.empties_since_bag_change(123), 4)
+        self.assertIsNone(reopened.empties_since_bag_change(0))
+
+    async def test_sensor_reset_records_only_a_successful_acknowledgement(self):
+        await app.reset("sensor")
+        self.assertEqual(self.state.db.maintenance_history()[0]["part"], "sensor")
+        self.assertEqual(self.state.consumables["sensor_dirty_time"], 0)
+        with patch.object(self.state.robot, "reset_consumable", AsyncMock(side_effect=OSError)):
+            with self.assertRaises(OSError):
+                await app.reset("sensor")
+        self.assertEqual(len(self.state.db.maintenance_history()), 1)
+
+    async def test_suggestions_pause_is_shared_and_expires(self):
+        with patch("time.time", return_value=1_800_000_000):
+            await app.pause_suggestions(True)
+            self.assertTrue((await app.get_state(False))["suggestions_paused"])
+        with patch("time.time", return_value=1_800_086_401):
+            self.assertFalse((await app.get_state(False))["suggestions_paused"])
+
+    async def test_demo_cannot_send_notifications(self):
+        with patch("server.notify.aiohttp.ClientSession") as client:
+            self.assertFalse(await self.state.notifier.send("test", "test"))
+            client.assert_not_called()
