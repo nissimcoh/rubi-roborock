@@ -64,12 +64,12 @@ class FamilyFlows(unittest.IsolatedAsyncioTestCase):
                 await app.reset("sensor")
         self.assertEqual(len(self.state.db.maintenance_history()), 1)
 
-    async def test_suggestions_pause_is_shared_and_expires(self):
-        with patch("time.time", return_value=1_800_000_000):
-            await app.pause_suggestions(True)
-            self.assertTrue((await app.get_state(False))["suggestions_paused"])
-        with patch("time.time", return_value=1_800_086_401):
-            self.assertFalse((await app.get_state(False))["suggestions_paused"])
+    async def test_existing_room_names_survive_retirement_of_frequency_settings(self):
+        self.state.rooms_cfg_path.write_text('{"1":{"name":"מטבח פתוח","every_days":0}}')
+        rooms = self.state.rooms_view()
+        self.assertEqual(next(r["name"] for r in rooms if r["id"] == 1), "מטבח פתוח")
+        await app.update_room(1, "המטבח")
+        self.assertEqual(self.state.room_names([1]), ["המטבח"])
 
     async def test_shared_routine_lifecycle(self):
         draft = app.Routine(name=" אחרי הארוחה ", rooms=[1, 2], mode="vacuum", fan="quiet")

@@ -29,19 +29,11 @@ CREATE TABLE IF NOT EXISTS routines (
     revision INTEGER NOT NULL DEFAULT 1,
     settings TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS home_preferences (
-    name TEXT PRIMARY KEY,
-    value INTEGER NOT NULL
-);
 CREATE TABLE IF NOT EXISTS maintenance_events (
     id INTEGER PRIMARY KEY,
     part TEXT NOT NULL,
     ts INTEGER NOT NULL,
     empty_count INTEGER
-);
-CREATE TABLE IF NOT EXISTS consumable_snapshots (
-    ts INTEGER PRIMARY KEY,
-    json TEXT NOT NULL
 );
 """
 
@@ -71,10 +63,6 @@ class DB:
     def recent_records(self, limit: int = 30) -> list[sqlite3.Row]:
         return list(self.conn.execute("SELECT * FROM clean_records ORDER BY begin DESC LIMIT ?", (limit,)))
 
-    def first_record_ts(self) -> int | None:
-        row = self.conn.execute("SELECT MIN(begin) FROM clean_records").fetchone()
-        return row[0] if row else None
-
     # --- per-room history ----------------------------------------------
     def add_room_cleans(self, ts: int, segment_ids: list[int], source: str) -> None:
         self.conn.executemany(
@@ -85,18 +73,6 @@ class DB:
     def last_clean_per_room(self) -> dict[int, int]:
         rows = self.conn.execute("SELECT segment_id, MAX(ts) FROM room_cleans GROUP BY segment_id")
         return {r[0]: r[1] for r in rows}
-
-    def room_clean_counts(self, since: int) -> dict[int, int]:
-        rows = self.conn.execute(
-            "SELECT segment_id, COUNT(*) FROM room_cleans WHERE ts >= ? GROUP BY segment_id", (since,)
-        )
-        return {r[0]: r[1] for r in rows}
-
-    # --- consumables ---------------------------------------------------
-    def snapshot_consumables(self, json_text: str) -> None:
-        self.conn.execute("INSERT OR REPLACE INTO consumable_snapshots VALUES (?,?)", (int(time.time()), json_text))
-        self.conn.commit()
-
 
     def log_maintenance(self, part: str, empty_count: int | None = None) -> None:
         with self.conn:
@@ -117,14 +93,6 @@ class DB:
         if not row or row[0] is None or current is None or current < row[0]:
             return None
         return current - row[0]
-
-    def suggest_after(self) -> int:
-        row = self.conn.execute("SELECT value FROM home_preferences WHERE name='suggest_after'").fetchone()
-        return row[0] if row else 0
-
-    def set_suggest_after(self, ts: int) -> None:
-        with self.conn:
-            self.conn.execute("INSERT OR REPLACE INTO home_preferences VALUES ('suggest_after', ?)", (ts,))
 
     def routines(self) -> list[dict]:
         return [{"id": row["id"], "revision": row["revision"], **json.loads(row["settings"])}

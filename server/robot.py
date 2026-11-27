@@ -292,8 +292,8 @@ class MockRobot:
         cleaning = self._state in ("segment_cleaning", "cleaning", "paused", "returning_home")
         return {"state": self._state, "battery": 100 if self._state == "charging_complete" else (64 if self._state == "charging" else 83),
                 "charging": self._state in ("charging", "charging_complete"),
-                "in_cleaning": cleaning, "in_returning": self._state == "returning_home", "fan": "max", "mode": "vac_and_mop",
-                "water": "extreme", "clean_time": 1652, "clean_area": 16.0, "error": "robot_trapped" if self._state == "error" else "none",
+                "in_cleaning": cleaning, "in_returning": self._state == "returning_home",
+                "clean_time": 1652, "clean_area": 16.0, "error": "robot_trapped" if self._state == "error" else "none",
                 "dock_error": "ok", "water_shortage": False, "dirty_water_box": "okay",
                 "clear_water_box": "okay", "dust_bag": "okay",
                 "fan_options": ["quiet", "balanced", "turbo", "max", "max_plus"],

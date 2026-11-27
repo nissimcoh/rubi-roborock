@@ -1,7 +1,7 @@
 """Rubi – a family-friendly Roborock app.
 
-Run:  uv run uvicorn server.app:app --host 0.0.0.0 --port 8000
-Mock: ROBOROCK_MOCK=1 uv run uvicorn server.app:app --port 8000
+Run:  uv run --frozen uvicorn server.app:app --host 127.0.0.1 --port 8000
+Mock: ROBOROCK_MOCK=1 uv run --frozen uvicorn server.app:app --port 8011
 """
 
 from __future__ import annotations
@@ -38,14 +38,14 @@ log = logging.getLogger("rubi")
 
 # Hebrew defaults by the room name the robot reports; edit later in data/rooms.json
 DEFAULT_ROOMS = {
-    "Kitchen": ("מטבח", 1),
-    "Dining room": ("פינת אוכל", 1),
-    "Living room": ("סלון", 2),
-    "Corridor": ("מסדרון", 2),
-    "Bathroom": ("אמבטיה", 3),
-    "Guest bedroom": ("חדר אורחים", 7),
-    "Master bedroom": ("חדר שינה", 3),
-    "Bedroom": ("חדר שינה", 3),
+    "Kitchen": "מטבח",
+    "Dining room": "פינת אוכל",
+    "Living room": "סלון",
+    "Corridor": "מסדרון",
+    "Bathroom": "אמבטיה",
+    "Guest bedroom": "חדר אורחים",
+    "Master bedroom": "חדר שינה",
+    "Bedroom": "חדר שינה",
 }
 
 
@@ -84,13 +84,10 @@ class State:
             key = str(r["id"])
             if key not in cfg:
                 raw = r["raw_name"].replace("’", "'")
-                if raw in DEFAULT_ROOMS:
-                    name, every = DEFAULT_ROOMS[raw]
-                elif raw.endswith("'s room"):
-                    name, every = f"החדר של {raw[:-7]}", 3
-                else:
-                    name, every = raw, 3
-                cfg[key] = {"name": name, "every_days": every}
+                name = DEFAULT_ROOMS.get(raw, raw)
+                if raw.endswith("'s room"):
+                    name = f"החדר של {raw[:-7]}"
+                cfg[key] = {"name": name}
                 changed = True
         if changed:
             self.save_rooms(cfg)
@@ -108,27 +105,11 @@ class State:
     def rooms_view(self) -> list[dict]:
         cfg = self.rooms_cfg()
         last = self.db.last_clean_per_room()
-        now = time.time()
-        counts = self.db.room_clean_counts(int(now - 30 * DAY))
-        out = []
-        for r in self.rooms_raw:
-            c = cfg.get(str(r["id"]), {})
-            every = c.get("every_days", 3)
-            ts = last.get(r["id"])
-            days = None if ts is None else (now - ts) / DAY
-            score = 99.0 if days is None else days / every
-            out.append({
-                "id": r["id"],
-                "name": c.get("name", r["raw_name"]),
-                "every_days": every,
-                "last_cleaned": ts,
-                "days_since": None if days is None else round(days, 1),
-                "due": score >= 1,
-                "score": round(score, 2),
-                "cleans_30d": counts.get(r["id"], 0),
-            })
-        out.sort(key=lambda x: -x["score"])
-        return out
+        return [
+            {"id": room["id"], "name": cfg[str(room["id"])].get("name", room["raw_name"]),
+             "last_cleaned": last.get(room["id"])}
+            for room in self.rooms_raw
+        ]
 
     # ----------------------------------------------------------- refreshing
     async def refresh_heavy(self) -> None:
@@ -148,7 +129,6 @@ class State:
                 self.db.add_record(rec)
                 if rec["clean_type"] == "all_zone" and rec.get("complete"):
                     self.db.add_room_cleans(rec["end"] or rec["begin"], [r["id"] for r in self.rooms_raw], "full")
-        self.db.snapshot_consumables(json.dumps(self.consumables))
         self.heavy_ts = time.time()
         await self.check_maintenance()
 
@@ -340,7 +320,6 @@ async def get_state(fresh: bool = False):
         "name": S.robot.name,
         "demo": MOCK,
         "routines": S.db.routines(),
-        "suggestions_paused": S.db.suggest_after() > time.time(),
         "maintenance_history": S.db.maintenance_history(),
         "status": S.status,
         "current_rooms": S.pending_rooms if S.status.get("in_cleaning") else [],
@@ -387,8 +366,6 @@ async def command(action: str):
             await S.robot.command("stop")
             await asyncio.sleep(1)
             await S.robot.command("home")
-            S.pending_rooms = []
-            S.job = None
         else:
             await S.robot.command(action)
     await asyncio.sleep(1.5)
@@ -577,12 +554,6 @@ async def reset(key: str):
     return {"ok": True}
 
 
-@app.put("/api/suggestions")
-async def pause_suggestions(paused: bool = Body(embed=True)):
-    S.db.set_suggest_after(int(time.time()) + DAY if paused else 0)
-    return {"paused": paused}
-
-
 @app.post("/api/maintenance/dust-bag/replacement")
 async def record_bag_change():
     _need_connection()
@@ -594,17 +565,14 @@ async def record_bag_change():
 
 
 @app.put("/api/rooms/{room_id}")
-async def update_room(room_id: int, name: str | None = Body(None), every_days: float | None = Body(None)):
+async def update_room(room_id: int, name: str = Body(embed=True)):
     if room_id not in {r["id"] for r in S.rooms_raw}:
         raise HTTPException(404, "חדר לא נמצא במפה")
     cfg = S.rooms_cfg()
     c = cfg.setdefault(str(room_id), {})
-    if name is not None and not name.strip():
+    if not name.strip():
         raise HTTPException(422, "הזינו שם לחדר")
-    if name:
-        c["name"] = name.strip()
-    if every_days:
-        c["every_days"] = max(0.5, float(every_days))
+    c["name"] = name.strip()
     S.save_rooms(cfg)
     return c
 

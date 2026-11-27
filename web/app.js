@@ -2,10 +2,8 @@
 
 const MODE_HE = { vacuum: "שאיבה", vac_and_mop: "שאיבה ושטיפה", mop: "שטיפה" };
 const FAN_HE = { quiet: "שקט", balanced: "רגיל", turbo: "טורבו", max: "חזק", max_plus: "מקס+" };
-const WATER_HE = { low: "מעט", medium: "בינוני", high: "הרבה", extreme: "מקסימום" };
 const WATER_ALL_HE = { slight: "מעט מאוד", low: "מעט", gentle: "עדין", medium: "בינוני", moderate: "בינוני+", high: "הרבה", extreme: "מקסימום" };
 const FAN_ALL_HE = { ...FAN_HE, off: "כבויה", smart_mode: "חכמה", custom: "מותאמת" };
-const MODE_VERB = { vacuum: "שואב", vac_and_mop: "שואב ושוטף", mop: "שוטף", vac_then_mop: "שואב ואז שוטף" };
 const MODE_DESC = {
   vac_then_mop: "קודם שואב את הכל, חוזר לתחנה ואז יוצא לשטוף. הכי יסודי.",
   vac_and_mop: "שואב ושוטף באותו מעבר. מתאים לניקוי יומי.",
@@ -63,7 +61,7 @@ async function api(path, opts = {}) {
 }
 
 // ---------------------------------------------------------------- wording
-/** Hebrew definite article: "מטבח" -> "המטבח", but "החדר של הילדים" stays. */
+/** Hebrew definite article: "מטבח" -> "המטבח", but "החדר הגדול" stays. */
 const def = (name) => {
   if (!/^[א-ת]/.test(name) || name.startsWith("ה")) return name;
   const w = name.split(" ");
