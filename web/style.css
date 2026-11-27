@@ -199,21 +199,28 @@ main { max-width: 560px; margin: 0 auto; padding: 0 22px; }
 .alert span { color: var(--muted); font-size: 14px; }
 
 /* ---------------------------------------------------------------- map */
-.map-wrap { position: relative; margin-top: 14px; background: var(--surface); border-radius: 26px; padding: 14px; border: 1px solid var(--line); }
-.map-wrap img { width: 100%; display: block; filter: saturate(.4) brightness(.78) contrast(1.05); }
-
-#mapLayer { position: absolute; inset: 14px; }
-.pin {
-  position: absolute; transform: translate(-50%, -50%);
-  border: 0; border-radius: 999px; padding: 4px 10px; font-size: 13px; font-weight: 700; white-space: nowrap;
-  background: color-mix(in srgb, var(--surface) 94%, transparent); color: var(--ink);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, .5); transition: background .2s, transform .15s;
-}
-.pin.sel { background: var(--accent); color: var(--accent-ink); transform: translate(-50%, -50%) scale(1.08); }
-.robot-pin {
-  position: absolute; width: 22px; height: 22px; transform: translate(-50%, -50%); border-radius: 50%;
-  background: #fff; border: 4px solid #252c3b; box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 35%, transparent);
-}
+.map-wrap { margin-top: 14px; border-radius: 24px; overflow: hidden; background: var(--surface); border: 1px solid var(--line); }
+.map-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 16px; }
+.map-head h3 { margin: 0; font-size: 17px; }
+.map-head button { min-height: 44px; }
+#mapMessage { margin: 0; padding: 14px; }
+.map-viewport { direction: ltr; overflow: auto; max-height: min(62svh, 580px); overscroll-behavior: contain;
+  padding: 12px; background-color: #e8eeea; background-image: radial-gradient(#b9c9c5 0.7px, transparent 0.8px); background-size: 12px 12px; }
+.map-scene { width: min(100%, calc(min(54svh, 530px) * var(--map-ratio, 1))); position: relative; margin: auto; }
+#mapCanvas { display: block; height: auto; width: 100%; }
+.map-viewport.zoomed .map-scene { width: 185%; max-width: none; }
+#mapLayer { position: absolute; inset: 0; pointer-events: none; direction: rtl; }
+.pin { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; cursor: pointer;
+  max-width: 34%; text-overflow: ellipsis; overflow: hidden; white-space: nowrap;
+  padding: 3px 6px; border-radius: 8px; border: 1px solid #3b54542e; background: #fffffff2; color: #183433;
+  font-size: clamp(10px, 2.8vw, 13px); font-weight: 650; box-shadow: 0 1px 4px #223c3d29; }
+.pin.sel { color: white; background: #175d50; }
+.pin.sel::before { content: "✓ "; }
+.robot-pin, .dock-pin { position: absolute; transform: translate(-50%, -50%); pointer-events: none; }
+.robot-pin { width: 15px; height: 15px; border-radius: 50%; background: #153941; border: 2px solid white;
+  box-shadow: 0 0 0 3px #25665e65; }
+.robot-pin::after { content: ""; display: block; margin: 2px auto; width: 4px; height: 4px; border-radius: 50%; background: #b3e8d8; }
+.dock-pin { line-height: 16px; width: 17px; text-align: center; font-size: 15px; color: white; background: #53676a; border-radius: 4px; }
 
 /* ---------------------------------------------------------------- rooms */
 .rooms, .maint { list-style: none; margin: 0; padding: 0; }

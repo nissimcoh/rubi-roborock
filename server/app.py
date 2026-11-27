@@ -361,13 +361,16 @@ async def get_state(fresh: bool = False):
 async def map_meta():
     _need_connection()
     await S.refresh_map()
-    return {**S.map_meta, "version": int(S.map_ts)}
+    return {**S.map_meta, "version": int(S.map_ts * 1000)}
 
 
 @app.get("/api/map.png")
-async def map_png():
+async def map_png(v: int | None = None):
     _need_connection()
-    await S.refresh_map()
+    if v is None or S.map_png is None:
+        await S.refresh_map()
+    if v is not None and v != int(S.map_ts * 1000):
+        raise HTTPException(409, "המפה התעדכנה")
     return Response(S.map_png, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 

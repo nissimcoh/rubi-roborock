@@ -36,9 +36,13 @@ def _int(v: Any) -> int | None:
 # ---------------------------------------------------------------------------
 def process_map(png: bytes, map_data: Any | None) -> tuple[bytes, dict]:
     img = Image.open(io.BytesIO(png)).convert("RGBA")
-    bg = img.getpixel((0, 0))
-    diff = ImageChops.difference(img, Image.new("RGBA", img.size, bg)).convert("L")
-    mask = diff.point(lambda p: 255 if p > 8 else 0)
+    mask = img.getchannel("A")
+    if mask.getextrema()[0] == 255:
+        # Older cached maps have the parser's opaque outside color.
+        outside = (19, 87, 148)
+        diff = ImageChops.difference(img.convert("RGB"), Image.new("RGB", img.size, outside))
+        r, g, b = diff.split()
+        mask = ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda p: 255 if p else 0)
     bbox = mask.getbbox() or (0, 0, img.width, img.height)
     pad = 12
     left, top = max(bbox[0] - pad, 0), max(bbox[1] - pad, 0)
@@ -52,6 +56,9 @@ def process_map(png: bytes, map_data: Any | None) -> tuple[bytes, dict]:
     if map_data is not None and getattr(map_data, "image", None) is not None:
         try:
             from vacuum_map_parser_base.map_data import Point
+            from vacuum_map_parser_base.config.color import ColorsPalette
+
+            palette = ColorsPalette()
 
             dims = map_data.image.dimensions
             expected_w = dims.width * dims.scale
@@ -66,7 +73,7 @@ def process_map(png: bytes, map_data: Any | None) -> tuple[bytes, dict]:
                     c = to_px(room.pos_x, room.pos_y)
                 else:
                     c = to_px((room.x0 + room.x1) / 2, (room.y0 + room.y1) / 2)
-                meta["rooms"].append({"id": int(num), **c})
+                meta["rooms"].append({"id": int(num), "color": list(palette.get_room_color(int(num))[:3]), **c})
             if map_data.vacuum_position is not None:
                 meta["robot"] = to_px(map_data.vacuum_position.x, map_data.vacuum_position.y)
             if map_data.charger is not None:
@@ -100,7 +107,11 @@ class RealRobot:
             base_url=s.get("base_url"),
         )
         # NOTE: no FileCache - the library's cache holds callbacks that can't be pickled.
-        self.dm = await create_device_manager(params)
+        from roborock.map.map_parser import MapParserConfig
+
+        self.dm = await create_device_manager(params, map_parser_config=MapParserConfig(
+            drawables=[], show_background=False,
+        ))
         devices = await self.dm.get_devices()
         vac = [d for d in devices if d.v1_properties]
         if not vac:
@@ -323,14 +334,15 @@ class MockRobot:
         return [{"id": i, "raw_name": name} for i, name in enumerate(names, 1)]
 
     async def map(self) -> tuple[bytes, dict]:
-        image = Image.new("RGB", (600, 400), "#172a36")
+        image = Image.new("RGBA", (600, 400), (0, 0, 0, 0))
         draw = ImageDraw.Draw(image)
         rooms = []
         for segment, color in enumerate(["#54766c", "#616f91", "#827384", "#627d92"], 1):
             x = ((segment - 1) % 2) * 294 + 8
             y = ((segment - 1) // 2) * 194 + 8
             draw.rounded_rectangle((x, y, x + 284, y + 184), 14, fill=color)
-            rooms.append({"id": segment, "x": x + 142, "y": y + 92})
+            rooms.append({"id": segment, "x": x + 142, "y": y + 92,
+                          "color": list(bytes.fromhex(color[1:]))})
         out = io.BytesIO()
         image.save(out, "PNG")
         return out.getvalue(), {"width": 600, "height": 400, "rooms": rooms,

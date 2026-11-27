@@ -32,6 +32,7 @@ const RING_LEN = 2 * Math.PI * 94;
 
 let state = null;
 let mapMeta = null;
+let floorPlan = null;
 const selected = new Set();
 let currentTab = "home";
 let connectionLost = true;
@@ -373,13 +374,20 @@ function renderMapLayer() {
   const layer = $("mapLayer");
   if (!mapMeta || !state) { layer.innerHTML = ""; return; }
   const byId = Object.fromEntries(state.rooms.map((r) => [r.id, r]));
-  const pos = (p) => `left:${(100 * p.x) / mapMeta.width}%;top:${(100 * p.y) / mapMeta.height}%`;
-  let html = (mapMeta.rooms || []).filter((p) => byId[p.id]).map((p) => {
+  floorPlan?.draw(selected);
+  const pos = p => `left:${100 * p.x / mapMeta.width}%;top:${100 * p.y / mapMeta.height}%`;
+  const inBounds = p => p && p.x >= 0 && p.y >= 0 && p.x < mapMeta.width && p.y < mapMeta.height;
+  const spots = (mapMeta.rooms || []).map(room => ({ ...room, ...floorPlan?.anchors.get(room.id) }))
+    .filter(p => byId[p.id] && inBounds(p));
+  let html = spots.map(p => {
     const r = byId[p.id];
-    return `<button class="pin ${selected.has(r.id) ? "sel" : ""}" aria-pressed="${selected.has(r.id)}" style="${pos(p)}" data-room="${r.id}">${esc(r.name)}</button>`;
+    return `<button class="pin ${selected.has(r.id) ? "sel" : ""}" aria-pressed="${selected.has(r.id)}" title="${esc(r.name)}" style="${pos(p)}" data-room="${r.id}">${esc(r.name)}</button>`;
   }).join("");
-  if (mapMeta.robot) html += `<div class="robot-pin" style="${pos(mapMeta.robot)}" aria-label="הרובוט"></div>`;
-  layer.innerHTML = html;
+  const bot = mapMeta.robot, dock = mapMeta.charger;
+  const docked = inBounds(bot) && inBounds(dock) && Math.hypot(bot.x - dock.x, bot.y - dock.y) < mapMeta.width * 0.035;
+  if (inBounds(dock) && !docked) html += `<span class="dock-pin" role="img" aria-label="תחנת העגינה" style="${pos(dock)}">⌂</span>`;
+  if (inBounds(bot)) html += `<span class="robot-pin" role="img" aria-label="${docked ? "הרובוט בתחנה" : "מיקום הרובוט"}" style="${pos(bot)}"></span>`;
+  if (layer.innerHTML !== html) layer.innerHTML = html;
 }
 
 function gauge(pct, level) {
@@ -470,14 +478,43 @@ async function loadMap() {
   if (loadingMap) return;
   loadingMap = true;
   try {
-    mapMeta = await api("/api/map.json");
-    const img = $("mapImg");
-    const src = `/api/map.png?v=${mapMeta.version}`;
-    if (img.getAttribute("src") !== src) img.src = src;
+    const next = await api("/api/map.json");
+    if (mapMeta?.version !== next.version) {
+      const img = new Image();
+      img.src = `/api/map.png?v=${next.version}`;
+      await img.decode();
+      if (img.naturalWidth !== next.width || img.naturalHeight !== next.height) throw Error("map dimensions");
+      floorPlan = new FloorPlan($("mapCanvas"), img, next.rooms || []);
+      mapMeta = next;
+      $("mapScene").style.setProperty("--map-ratio", String(next.width / next.height));
+    }
+    $("mapViewport").hidden = false;
+    $("mapZoom").disabled = false;
+    $("mapMessage").hidden = true;
     renderMapLayer();
-  } catch { /* Room selection also works from the list. */ }
+  } catch {
+    $("mapMessage").textContent = floorPlan ? "מוצגת המפה האחרונה שהתקבלה." : "המפה אינה זמינה כרגע. אפשר לבחור חדרים מהרשימה.";
+    $("mapMessage").hidden = false;
+  }
   finally { loadingMap = false; }
 }
+
+$("mapZoom").onclick = () => {
+  const viewport = $("mapViewport");
+  const zoomed = viewport.classList.toggle("zoomed");
+  $("mapZoom").textContent = zoomed ? "הצגת כל המפה" : "הגדלה";
+  $("mapZoom").setAttribute("aria-pressed", String(zoomed));
+  viewport.scrollTo(zoomed ? (viewport.scrollWidth - viewport.clientWidth) / 2 : 0,
+                    zoomed ? (viewport.scrollHeight - viewport.clientHeight) / 2 : 0);
+};
+
+function toggleRoom(id) {
+  if (!state?.rooms.some(room => room.id === id)) return;
+  selected.has(id) ? selected.delete(id) : selected.add(id);
+  renderRooms();
+}
+
+$("mapCanvas").onclick = event => toggleRoom(floorPlan?.hit(event));
 
 // ---------------------------------------------------------------- actions
 let actionPending = false;
@@ -540,9 +577,7 @@ document.addEventListener("click", (ev) => {
   }
   const room = ev.target.closest("[data-room]");
   if (room) {
-    const id = Number(room.dataset.room);
-    selected.has(id) ? selected.delete(id) : selected.add(id);
-    renderRooms();
+    toggleRoom(Number(room.dataset.room));
   }
 });
 

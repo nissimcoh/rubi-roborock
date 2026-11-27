@@ -10,7 +10,7 @@
   <link rel="icon" href="/icon-192.png">
   <link rel="apple-touch-icon" href="/icon-180.png">
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="stylesheet" href="/style.css?v=9">
+  <link rel="stylesheet" href="/style.css?v=10">
   <title>Rubi</title>
 </head>
 <body class="loading">
@@ -116,10 +116,16 @@
     <!-- ================= ROOMS ================= -->
     <section class="tab hidden" id="tab-rooms">
       <div class="map-wrap needs-data" id="mapWrap">
-        <img id="mapImg" alt="מפת הבית">
-        <div id="mapLayer"></div>
+        <div class="map-head"><h3>מפת הבית</h3><button id="mapZoom" class="link" aria-pressed="false" disabled>הגדלה</button></div>
+        <p id="mapMessage" class="hint" role="status">טוען את המפה…</p>
+        <div id="mapViewport" class="map-viewport" hidden>
+          <div id="mapScene" class="map-scene">
+            <canvas id="mapCanvas" aria-label="מפת החדרים לבחירה"></canvas>
+            <div id="mapLayer"></div>
+          </div>
+        </div>
       </div>
-      <p class="hint needs-data">בחרו חדרים במפה או ברשימה</p>
+      <p class="hint needs-data">געו בחדר כדי לבחור אותו לניקוי</p>
 
       <section class="block needs-data">
         <div class="block-head"><h3>חדרים</h3><button class="link" id="btnClearSel">ביטול בחירה</button></div>
@@ -227,6 +233,7 @@
   </div>
 
   <div id="toast" class="toast hidden" role="status"></div>
-  <script src="/app.js?v=9"></script>
+  <script src="/floorplan.js?v=10"></script>
+  <script src="/app.js?v=10"></script>
 </body>
 </html>
