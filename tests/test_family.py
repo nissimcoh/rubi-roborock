@@ -47,6 +47,41 @@ class FamilyFlows(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.state.map_png.startswith(b"\x89PNG"))
         self.assertEqual(len(self.state.map_meta["rooms"]), 4)
 
+    async def test_map_timeout_then_offline_restart(self):
+        fresh = await app.map_meta()
+        self.assertFalse(fresh["stale"])
+        png = (await app.map_png(fresh["version"])).body
+        with patch.object(app.time, "time", return_value=self.state.map_ts + 301), \
+             patch.object(self.state.robot, "map", AsyncMock(side_effect=TimeoutError)) as fetch:
+            stale = await app.map_meta()
+            self.assertEqual(stale, {**fresh, "stale": True})
+            self.assertEqual((await app.map_png(stale["version"])).body, png)
+            fetch.assert_awaited_once()
+        restart = app.State()
+        self.addCleanup(restart.db.conn.close)
+        with patch.object(app, "S", restart):
+            self.assertEqual(await app.map_meta(), stale)
+            self.assertEqual((await app.map_png(stale["version"])).body, png)
+            self.assertIsNone(restart.map_png)
+            with self.assertRaises(HTTPException) as mismatch:
+                await app.map_png(stale["version"] - 1)
+            self.assertEqual(mismatch.exception.status_code, 409)
+
+    async def test_legacy_map_available_on_first_offline_start(self):
+        self.state.connected = False
+        with self.assertRaises(HTTPException) as missing:
+            await app.map_meta()
+        self.assertEqual(missing.exception.status_code, 503)
+        root = Path(self.directory.name)
+        png, _ = await self.state.robot.map()
+        (root / "map.png").write_bytes(png)
+        with patch.object(app, "MOCK", False), patch.object(app, "ROOT", root), \
+             patch.object(app, "DATA", root / "data"):
+            meta = await app.map_meta()
+            self.assertTrue(meta["stale"])
+            self.assertGreater(meta["width"], 0)
+            self.assertTrue((await app.map_png(meta["version"])).body.startswith(b"\x89PNG"))
+
     async def test_bag_baseline_and_journal_survive_restart(self):
         await app.record_bag_change()
         reopened = DB(Path(self.directory.name) / "history.db")

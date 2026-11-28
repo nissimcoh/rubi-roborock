@@ -35,6 +35,12 @@ CREATE TABLE IF NOT EXISTS maintenance_events (
     ts INTEGER NOT NULL,
     empty_count INTEGER
 );
+CREATE TABLE IF NOT EXISTS last_map (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    captured REAL NOT NULL,
+    png BLOB NOT NULL,
+    meta TEXT NOT NULL
+);
 """
 
 
@@ -44,6 +50,17 @@ class DB:
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
         self.conn.commit()
+
+    def save_map(self, png: bytes, meta: dict, captured: float) -> None:
+        with self.conn:
+            self.conn.execute("INSERT OR REPLACE INTO last_map VALUES (1, ?, ?, ?)",
+                              (captured, png, json.dumps(meta)))
+
+    def load_map(self) -> tuple[bytes, dict, float] | None:
+        row = self.conn.execute("SELECT png, meta, captured FROM last_map").fetchone()
+        if row:
+            return row["png"], json.loads(row["meta"]), row["captured"]
+        return None
 
     # --- clean records -------------------------------------------------
     def known_record_ids(self) -> set[int]:

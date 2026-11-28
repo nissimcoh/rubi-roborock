@@ -10,6 +10,7 @@ import asyncio
 import json
 import logging
 import os
+import sqlite3
 import time
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
@@ -23,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from . import maintenance
 from .db import DB
 from .notify import Notifier
-from .robot import MockRobot, RealRobot
+from .robot import MockRobot, RealRobot, process_map
 from .texts import error_text
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -65,6 +66,8 @@ class State:
         self.map_png: bytes | None = None
         self.map_meta: dict = {}
         self.map_ts = 0.0
+        self.map_retry_after = 0.0
+        self.saved_map: tuple[bytes, dict, float] | None = None
         self.heavy_ts = 0.0
         self.was_cleaning = False
         self.pending_rooms: list[int] = []
@@ -149,8 +152,43 @@ class State:
         async with self.lock:
             if not force and self.map_png and time.time() - self.map_ts < max_age:
                 return
-            self.map_png, self.map_meta = await self.robot.map()
+            if not force and time.monotonic() < self.map_retry_after:
+                raise TimeoutError("Waiting to retry map request")
+            try:
+                self.map_png, self.map_meta = await self.robot.map()
+            except Exception as exc:
+                self.map_retry_after = time.monotonic() + 10
+                log.warning("Could not refresh robot map: %s", exc)
+                raise
+            self.map_retry_after = 0.0
             self.map_ts = time.time()
+            try:
+                self.db.save_map(self.map_png, self.map_meta, self.map_ts)
+            except sqlite3.Error:
+                log.exception("Could not save map for offline display")
+
+    async def display_map(self, version: int | None = None) -> tuple[bytes, dict, float, bool]:
+        if self.connected and (version is None or self.map_png is None and self.saved_map is None):
+            try:
+                await self.refresh_map()
+            except Exception:
+                pass  # The display can fall back to a snapshot. Cleaning history cannot.
+            else:
+                return self.map_png, self.map_meta, self.map_ts, False
+        if self.map_png is not None:
+            return self.map_png, self.map_meta, self.map_ts, True
+        if self.saved_map is None:
+            self.saved_map = self.db.load_map()
+            legacy = ROOT / "map.png"
+            if self.saved_map is None and not MOCK and DATA == ROOT / "data" and legacy.is_file():
+                try:
+                    png, meta = await asyncio.to_thread(process_map, legacy.read_bytes(), None)
+                    self.saved_map = png, meta, legacy.stat().st_mtime
+                except OSError:
+                    log.warning("Could not read saved map")
+        if self.saved_map:
+            return (*self.saved_map, True)
+        raise HTTPException(503, "המפה אינה זמינה כרגע")
 
     async def refresh_status(self, *, allow_cached: bool = False) -> None:
         async with self.status_lock:
@@ -338,19 +376,16 @@ async def get_state(fresh: bool = False):
 
 @app.get("/api/map.json")
 async def map_meta():
-    _need_connection()
-    await S.refresh_map()
-    return {**S.map_meta, "version": int(S.map_ts * 1000)}
+    _, meta, captured, stale = await S.display_map()
+    return {**meta, "version": int(captured * 1000), "stale": stale}
 
 
 @app.get("/api/map.png")
 async def map_png(v: int | None = None):
-    _need_connection()
-    if v is None or S.map_png is None:
-        await S.refresh_map()
-    if v is not None and v != int(S.map_ts * 1000):
+    png, _, captured, _ = await S.display_map(v)
+    if v is not None and v != int(captured * 1000):
         raise HTTPException(409, "המפה התעדכנה")
-    return Response(S.map_png, media_type="image/png", headers={"Cache-Control": "no-store"})
+    return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/cmd/{action}")

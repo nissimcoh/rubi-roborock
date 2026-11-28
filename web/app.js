@@ -370,9 +370,9 @@ function renderRooms() {
 
 function renderMapLayer() {
   const layer = $("mapLayer");
-  if (!mapMeta || !state) { layer.innerHTML = ""; return; }
+  floorPlan?.draw(mapMeta?.stale ? new Set() : selected);
+  if (!mapMeta || mapMeta.stale || !state) { layer.innerHTML = ""; return; }
   const byId = Object.fromEntries(state.rooms.map((r) => [r.id, r]));
-  floorPlan?.draw(selected);
   const pos = p => `left:${100 * p.x / mapMeta.width}%;top:${100 * p.y / mapMeta.height}%`;
   const inBounds = p => p && p.x >= 0 && p.y >= 0 && p.x < mapMeta.width && p.y < mapMeta.height;
   const spots = (mapMeta.rooms || []).map(room => ({ ...room, ...floorPlan?.anchors.get(room.id) }))
@@ -483,15 +483,18 @@ async function loadMap() {
       await img.decode();
       if (img.naturalWidth !== next.width || img.naturalHeight !== next.height) throw Error("map dimensions");
       floorPlan = new FloorPlan($("mapCanvas"), img, next.rooms || []);
-      mapMeta = next;
       $("mapScene").style.setProperty("--map-ratio", String(next.width / next.height));
     }
+    mapMeta = next;
     $("mapViewport").hidden = false;
     $("mapZoom").disabled = false;
-    $("mapMessage").hidden = true;
+    $("mapMessage").textContent = next.stale ? "מוצגת מפה שמורה. לבחירת חדרים השתמשו ברשימה למטה." : "";
+    $("mapMessage").hidden = !next.stale;
     renderMapLayer();
   } catch {
-    $("mapMessage").textContent = floorPlan ? "מוצגת המפה האחרונה שהתקבלה." : "המפה אינה זמינה כרגע. אפשר לבחור חדרים מהרשימה.";
+    if (mapMeta) mapMeta.stale = true;
+    renderMapLayer();
+    $("mapMessage").textContent = floorPlan ? "מוצגת מפה שמורה. לבחירת חדרים השתמשו ברשימה למטה." : "המפה אינה זמינה כרגע. אפשר לבחור חדרים מהרשימה.";
     $("mapMessage").hidden = false;
   }
   finally { loadingMap = false; }
@@ -512,7 +515,9 @@ function toggleRoom(id) {
   renderRooms();
 }
 
-$("mapCanvas").onclick = event => toggleRoom(floorPlan?.hit(event));
+$("mapCanvas").onclick = event => {
+  if (mapMeta && !mapMeta.stale) toggleRoom(floorPlan?.hit(event));
+};
 
 // ---------------------------------------------------------------- actions
 let actionPending = false;
