@@ -32,7 +32,8 @@ let state = null;
 let mapMeta = null;
 let floorPlan = null;
 const selected = new Set();
-let currentTab = "home";
+const defaultTab = "rooms";
+let currentTab = defaultTab;
 let connectionLost = true;
 
 const $ = (id) => document.getElementById(id);
@@ -235,7 +236,7 @@ function openSheet(roomIds, routine = null) {
   const s = state.status;
   sheet.routine = routine;
   $("routineFields").hidden = !routine;
-  $("advanced").open = false;
+  $("advanced").open = Boolean(roomIds && !routine);
   sheet.rooms = roomIds;
   sheet.mode = ["vacuum", "vac_and_mop", "mop"].includes(s.mode) ? s.mode : "vac_and_mop";
   sheet.fan = FAN_HE[s.fan] ? s.fan : "max";
@@ -259,7 +260,8 @@ function openSheet(roomIds, routine = null) {
   sheet.opener = document.activeElement;
   $("sheet").classList.remove("hidden");
   for (const el of document.querySelectorAll("main, .tabs, .top")) el.inert = true;
-  $(routine ? "routineName" : "sheetGo").focus();
+  $(routine ? "routineName" : roomIds ? "sheetTitle" : "sheetGo").focus({ preventScroll: true });
+  $("sheet").scrollTop = 0;
   $("sheetBackdrop").classList.remove("hidden");
 }
 function closeSheet() {
@@ -627,7 +629,7 @@ $("btnTestNotify").onclick = () => run("נשלחה התראת ניסיון", () 
 
 // ---------------------------------------------------------------- tabs
 function showTab(name) {
-  currentTab = ["home", "rooms", "routines", "maint"].includes(name) ? name : "home";
+  currentTab = ["home", "rooms", "routines", "maint"].includes(name) ? name : defaultTab;
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("hidden", t.id !== `tab-${currentTab}`));
   document.querySelectorAll(".tabs a").forEach((a) => a.classList.toggle("active", a.dataset.tab === currentTab));
   if (state && currentTab === "rooms") renderRooms();
@@ -638,10 +640,9 @@ function showTab(name) {
   window.scrollTo(0, 0);
 }
 window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
-showTab(location.hash.slice(1));
-
 // ---------------------------------------------------------------- polling
 loadState();
+showTab(location.hash.slice(1));
 setInterval(() => { if (!document.hidden) loadState(); }, 8000);
 setInterval(() => { if (!document.hidden && currentTab === "rooms") loadMap(); }, 20000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) loadState(); });
