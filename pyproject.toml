@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Family-friendly Roborock control & maintenance app"
 requires-python = ">=3.12"
 dependencies = [
-    "python-roborock>=7.33",
+    "python-roborock>=7.35.0",
     "fastapi>=0.115",
     "uvicorn[standard]>=0.30",
     "pillow>=10",

@@ -1093,7 +1093,7 @@ dependencies = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "pillow", specifier = ">=10" },
-    { name = "python-roborock", specifier = ">=7.33" },
+    { name = "python-roborock", specifier = ">=7.35.0" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
 ]
 

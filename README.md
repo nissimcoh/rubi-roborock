@@ -65,6 +65,8 @@ The browser serves as a remote control. FastAPI polls the robot through `python-
 | [server/db.py](server/db.py) · [server/maintenance.py](server/maintenance.py) | Persistence and maintenance estimates |
 | [web/](web/) | Hebrew RTL interface and canvas map, with no frontend build step |
 
+**Camera and driving (experimental).** Open Rooms → Camera over the private HTTPS address and enter the remote-view PIN configured in Roborock. Once live video appears, enable manual drive and hold a direction. Releasing it sends a stop command. Each movement has a short device-side duration. The browser receives video through WebRTC, and the server handles signaling over a same-origin WebSocket. Rubi does not record video or persist the PIN. One viewer can connect at a time. Firmware compatibility and physical motion still need verification with a real device.
+
 **Data and notifications.** Live data stays under `data/` by default. This includes the Roborock session, room aliases, SQLite database and notification topic. The real adapter uses the Roborock account and services. Live notifications default to ntfy.sh and may include room names. To disable delivery, set `enabled` to `false` in `data/notify.json` and restart. Keep the data directory and topic private.
 
 **Known limitation.** Room history is best effort. When the robot provides no room-level map result at the end of a run, Rubi can fall back to the requested rooms. An interrupted run can therefore make a room's last-cleaned time too recent.
@@ -73,7 +75,7 @@ The browser serves as a remote control. FastAPI polls the robot through `python-
 
 ```sh
 uv run --frozen python -m unittest discover -s tests -v
-node --test tests/floorplan.test.cjs
+node --test tests/*.cjs
 ```
 
 The Python suite uses a simulated robot and temporary databases. The JavaScript test exercises map selection at display scale, including walls, transparent pixels and ambiguous room colors. Node.js 20+ is sufficient for this test. The app itself runs without Node.js.

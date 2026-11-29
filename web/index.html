@@ -10,7 +10,7 @@
   <link rel="icon" href="/icon-192.png">
   <link rel="apple-touch-icon" href="/icon-180.png">
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="stylesheet" href="/style.css?v=10">
+  <link rel="stylesheet" href="/style.css?v=11">
   <title>Rubi</title>
 </head>
 <body class="loading">
@@ -116,7 +116,7 @@
     <!-- ================= ROOMS ================= -->
     <section class="tab" id="tab-rooms">
       <div class="map-wrap" id="mapWrap">
-        <div class="map-head"><h3>מפת הבית</h3><button id="mapZoom" class="link" aria-pressed="false" disabled>הגדלה</button></div>
+        <div class="map-head"><h3>מפת הבית</h3><button id="openCamera" class="link">מצלמה</button><button id="mapZoom" class="link" aria-pressed="false" disabled>הגדלה</button></div>
         <p id="mapMessage" class="hint" role="status">טוען את המפה…</p>
         <div id="mapViewport" class="map-viewport" hidden>
           <div id="mapScene" class="map-scene">
@@ -163,7 +163,7 @@
       <section class="block needs-data" id="notifyBlock">
         <h3>התראות לטלפון</h3>
         <div class="notify">
-          <p>תקבלו הודעה כש-Rubi נתקע, כשהוא לא מחובר, כשצריך למלא מים או לטפל בחלק, וכשהוא מסיים לנקות.</p>
+          <p>תקבלו הודעה כש-Rubi נתקע, כשצריך למלא מים או לטפל בחלק, וכשהוא מסיים לנקות.</p>
           <ol>
             <li>מתקינים באייפון את האפליקציה <b>ntfy</b> מה-App Store (חינם).</li>
             <li>לוחצים + ומוסיפים את הנושא הזה:</li>
@@ -232,8 +232,30 @@
     <button class="link sheet-cancel" id="sheetCancel">ביטול</button>
   </div>
 
+  <dialog id="cameraDialog" aria-labelledby="cameraTitle">
+    <div class="camera-head"><h2 id="cameraTitle">המצלמה של רובי</h2><button id="closeCamera" class="link" autofocus>סגירה</button></div>
+    <form id="cameraForm">
+      <label for="cameraPin">קוד הצפייה של Roborock</label>
+      <input id="cameraPin" type="password" inputmode="numeric" pattern="[0-9]+" maxlength="32" autocomplete="off" required aria-describedby="cameraHint">
+      <p id="cameraHint" class="hint">אם הגדרתם תבנית, הקלידו את מספרי הנקודות לפי הסדר. בשורה העליונה 1, 2, 3 משמאל לימין.</p>
+      <button class="cta">פתיחת שידור</button>
+    </form>
+    <p id="cameraStatus" role="status"></p>
+    <video id="cameraVideo" autoplay muted playsinline hidden></video>
+    <button class="cta" id="armDrive" disabled hidden>הפעלת נהיגה ידנית</button>
+    <fieldset id="drivePad" disabled hidden>
+      <legend>החזיקו חץ כדי לנסוע. שחררו כדי לעצור.</legend>
+      <div dir="ltr">
+        <button data-drive="forward" aria-label="קדימה">↑</button>
+        <button data-drive="left" aria-label="שמאלה">←</button>
+        <button data-drive="back" aria-label="אחורה">↓</button>
+        <button data-drive="right" aria-label="ימינה">→</button>
+      </div>
+    </fieldset>
+  </dialog>
   <div id="toast" class="toast hidden" role="status"></div>
   <script src="/floorplan.js?v=10"></script>
   <script src="/app.js?v=12"></script>
+  <script src="/camera.js?v=1"></script>
 </body>
 </html>

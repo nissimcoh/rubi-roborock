@@ -30,6 +30,27 @@ class FamilyFlows(unittest.IsolatedAsyncioTestCase):
         await self.state.refresh_status()
         await self.state.refresh_heavy()
 
+    async def test_lost_connection_and_recovery_are_silent(self):
+        online = await self.state.robot.status()
+        offline = {**online, "state": "device_offline"}
+        statuses = [offline, OSError("asleep"), online]
+        async def next_tick(_):
+            if not statuses:
+                raise asyncio.CancelledError
+        async def next_status():
+            result = statuses.pop(0)
+            if isinstance(result, Exception):
+                raise result
+            return result
+        with patch.object(self.state.robot, "status", next_status), \
+             patch.object(self.state.notifier, "send", AsyncMock()) as push, \
+             patch.object(app.asyncio, "sleep", next_tick), self.assertLogs("rubi", level="ERROR"):
+            with self.assertRaises(asyncio.CancelledError):
+                await self.state.poll_forever()
+            push.assert_not_awaited()
+        self.assertTrue(self.state.connected)
+        self.assertIsNone(self.state.error)
+
     async def test_empty_or_unknown_room_selection_never_starts_robot(self):
         for rooms in ([], [999]):
             with self.assertRaises(HTTPException):

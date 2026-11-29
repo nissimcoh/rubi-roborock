@@ -17,11 +17,11 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
-from fastapi import Body, FastAPI, HTTPException, Query
+from fastapi import Body, FastAPI, HTTPException, Query, WebSocket
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import maintenance
+from . import camera, maintenance
 from .db import DB
 from .notify import Notifier
 from .robot import MockRobot, RealRobot, process_map
@@ -74,8 +74,8 @@ class State:
         self.rooms_cfg_path = DATA / "rooms.json"
         self.notifier = Notifier(DATA, demo=MOCK)
         self.last_problem: str | None = None
-        self.offline_since: float | None = None
-        self.offline_notified = False
+        self.camera_lock = asyncio.Lock()
+        self.camera_login_after = 0.0
         self.fail_count = 0
         self.job: dict | None = None  # multi-phase job ("vacuum, then mop")
 
@@ -200,6 +200,8 @@ class State:
         async with self.lock:
             self.status = await self.robot.status()
         self.status["problem"] = error_text(self.status)
+        if self.status.get("state") == "device_offline":
+            return
         await self.check_problems()
         cleaning = self.status.get("in_cleaning", False)
         if self.was_cleaning and not cleaning:
@@ -282,35 +284,14 @@ class State:
                     await self.refresh_heavy()
                 self.error = None
                 self.fail_count = 0
-                if self.status.get("state") == "device_offline":
-                    await self.mark_offline()
-                else:
-                    await self.mark_online()
             except Exception as e:  # keep the loop alive
                 log.exception("poll failed")
                 self.error = f"{type(e).__name__}: {e}"
                 self.fail_count += 1
-                await self.mark_offline()
                 if self.connected and self.fail_count >= 3:  # start over with a fresh connection
                     self.connected = False
                     await self.robot.close()
             await asyncio.sleep(20 if self.status.get("in_cleaning") else 90)
-
-
-    async def mark_offline(self) -> None:
-        now = time.time()
-        if self.offline_since is None:
-            self.offline_since = now
-        if not self.offline_notified and now - self.offline_since > 5 * 60:
-            self.offline_notified = await self.notifier.send(
-                "Rubi לא מחובר", "אין קשר עם הרובוט כבר 5 דקות. לבדוק שהוא דלוק ושה-Wi-Fi עובד",
-                priority=4, tags=["electric_plug"])
-
-    async def mark_online(self) -> None:
-        if self.offline_notified:
-            await self.notifier.send("Rubi מחובר שוב", "הקשר עם הרובוט חזר", priority=2, tags=["white_check_mark"])
-        self.offline_since = None
-        self.offline_notified = False
 
 
 S = State()
@@ -343,6 +324,11 @@ async def no_stale_assets(request, call_next):
 def _need_connection() -> None:
     if not S.connected:
         raise HTTPException(503, S.error or "Connecting to robot…")
+
+
+@app.websocket("/api/camera")
+async def camera_socket(socket: WebSocket):
+    await camera.serve(socket, S)
 
 
 # ------------------------------------------------------------------ API
