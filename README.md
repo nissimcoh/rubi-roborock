@@ -73,8 +73,8 @@ Roborock Saros 20
 The demo uses a simulated robot and a synthetic floor plan, with no Roborock account. You need Python 3.12+ and [uv](https://docs.astral.sh/uv/).
 
 ```sh
-git clone https://github.com/nissimcoh/rubi-saros20.git
-cd rubi-saros20
+git clone https://github.com/nissimcoh/rubi-roborock.git
+cd rubi-roborock
 ROBOROCK_MOCK=1 uv run --frozen uvicorn server.app:app --port 8011
 ```
 
@@ -179,3 +179,7 @@ See [ROADMAP.md](ROADMAP.md) for what's planned next.
 ## Acknowledgements
 
 Built on [python-roborock](https://github.com/Python-roborock/python-roborock), which does the hard work of speaking the robot's protocol.
+
+## License
+
+[MIT](LICENSE)

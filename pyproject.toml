@@ -1,7 +1,8 @@
 [project]
 name = "rubi"
 version = "0.1.0"
-description = "Family-friendly Roborock control & maintenance app"
+description = "Self-hosted companion app for the Roborock Saros 20"
+license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
     "python-roborock>=7.35.0",
