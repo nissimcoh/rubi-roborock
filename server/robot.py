@@ -303,7 +303,7 @@ class MockRobot:
                 "dust_collection_work_times": 119, "dust_collection_time_left": -29}
 
         from .maintenance import ITEMS
-        for key, _, used, left, *_ in ITEMS:
+        for key, used, left, *_ in ITEMS:
             if key in self._reset_keys:
                 counters[left] += counters[used]
                 counters[used] = 0

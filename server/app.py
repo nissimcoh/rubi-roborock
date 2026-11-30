@@ -24,34 +24,23 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import camera, maintenance
+from . import camera, i18n, maintenance
 from .db import DB
 from .notify import Notifier
 from .robot import MockRobot, RealRobot
-from .texts import error_text
+from .i18n import t
+from .texts import problem_code, problem_text
 
 ROOT = Path(__file__).resolve().parent.parent
 MOCK = os.environ.get("ROBOROCK_MOCK") == "1"
 DATA = Path(os.environ.get("RUBI_DATA", ROOT / ("data-demo" if MOCK else "data")))
 WEB = ROOT / "web"
 DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
+i18n.setup(DATA)
 DAY = 86400
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("rubi")
-
-# Hebrew defaults by the room name the robot reports; edit later in data/rooms.json
-DEFAULT_ROOMS = {
-    "Kitchen": "מטבח",
-    "Dining room": "פינת אוכל",
-    "Living room": "סלון",
-    "Corridor": "מסדרון",
-    "Bathroom": "אמבטיה",
-    "Guest bedroom": "חדר אורחים",
-    "Master bedroom": "חדר שינה",
-    "Bedroom": "חדר שינה",
-}
-
 
 class State:
     def __init__(self) -> None:
@@ -99,11 +88,7 @@ class State:
         for r in self.rooms_raw:
             key = str(r["id"])
             if key not in cfg:
-                raw = r["raw_name"].replace("’", "'")
-                name = DEFAULT_ROOMS.get(raw, raw)
-                if raw.endswith("'s room"):
-                    name = f"החדר של {raw[:-7]}"
-                cfg[key] = {"name": name}
+                cfg[key] = {}  # no name yet: shown with the default name in each phone's language
                 changed = True
         if changed:
             self.save_rooms(cfg)
@@ -116,13 +101,14 @@ class State:
 
     def room_names(self, ids: list[int]) -> list[str]:
         cfg = self.rooms_cfg()
-        return [cfg.get(str(i), {}).get("name", str(i)) for i in ids]
+        raw = {r["id"]: r["raw_name"] for r in self.rooms_raw}
+        return [cfg.get(str(i), {}).get("name") or i18n.room_name(raw.get(i, str(i))) for i in ids]
 
     def rooms_view(self) -> list[dict]:
         cfg = self.rooms_cfg()
         last = self.db.last_clean_per_room()
         return [
-            {"id": room["id"], "name": cfg[str(room["id"])].get("name", room["raw_name"]),
+            {"id": room["id"], "name": cfg[str(room["id"])].get("name") or i18n.room_name(room["raw_name"]),
              "last_cleaned": last.get(room["id"])}
             for room in self.rooms_raw
         ]
@@ -150,13 +136,14 @@ class State:
 
     async def check_maintenance(self) -> None:
         records = [dict(r) for r in self.db.records_since(int(time.time() - 30 * DAY))]
-        for item in maintenance.plan(self.consumables, maintenance.usage_rates(records)):
-            key = f"maint:{item['key']}"
-            if item["level"] == "overdue":
-                await self.notifier.send("תחזוקה ל-Rubi", item["action"], key=key, cooldown=3 * DAY,
-                                         priority=3, tags=["wrench"])
-            else:
-                self.notifier.forget(key)
+        with i18n.using(i18n.household()):
+            for item in maintenance.plan(self.consumables, maintenance.usage_rates(records)):
+                key = f"maint:{item['key']}"
+                if item["level"] == "overdue":
+                    await self.notifier.send(t("n.maint_title"), item["action"], key=key, cooldown=3 * DAY,
+                                             priority=3, tags=["wrench"])
+                else:
+                    self.notifier.forget(key)
 
     async def refresh_map(self, force: bool = False) -> None:
         max_age = 15 if self.status.get("in_cleaning") else 300
@@ -194,7 +181,7 @@ class State:
             self.saved_map = self.db.load_map()
         if self.saved_map:
             return (*self.saved_map, True)
-        raise HTTPException(503, "המפה אינה זמינה כרגע")
+        raise HTTPException(503, t("e.map_unavailable"))
 
     async def refresh_status(self, *, allow_cached: bool = False) -> None:
         async with self.status_lock:
@@ -205,7 +192,7 @@ class State:
     async def _refresh_status(self) -> None:
         async with self.lock:
             self.status = await self.robot.status()
-        self.status["problem"] = error_text(self.status)
+        self.status["problem"] = problem_code(self.status)  # translated per phone in public_status()
         if self.status.get("state") == "device_offline":
             return
         await self.check_problems()
@@ -293,22 +280,26 @@ class State:
             self.job = None
 
     async def check_problems(self) -> None:
+        with i18n.using(i18n.household()):
+            await self._check_problems()
+
+    async def _check_problems(self) -> None:
         problem = self.status.get("problem")
         if problem and problem != self.last_problem:
-            await self.notifier.send("Rubi צריך עזרה", problem, key=f"problem:{problem}", cooldown=1800,
-                                     priority=4, tags=["warning"])
+            await self.notifier.send(t("n.help_title"), problem_text(problem), key=f"problem:{problem}",
+                                     cooldown=1800, priority=4, tags=["warning"])
         elif not problem and self.last_problem:
-            await self.notifier.send("הבעיה נפתרה", "Rubi חזר לעצמו", priority=2, tags=["white_check_mark"])
+            await self.notifier.send(t("n.solved_title"), t("n.solved_body"), priority=2, tags=["white_check_mark"])
         self.last_problem = problem
         bag = self.status.get("dust_bag")
         if bag in {"full", "not_installed"}:
-            await self.notifier.send("שקית האבק בתחנה", "השקית מלאה" if bag == "full" else "בדקו שהשקית מותקנת בתחנה",
+            await self.notifier.send(t("n.bag_title"), t("n.bag_full" if bag == "full" else "n.bag_missing"),
                                      key=f"dust_bag:{bag}", cooldown=DAY, priority=3, tags=["wastebasket"])
         else:
             self.notifier.forget("dust_bag:full")
             self.notifier.forget("dust_bag:not_installed")
         if self.status.get("water_shortage"):
-            await self.notifier.send("צריך למלא מים", "המיכל של המים הנקיים בתחנה ריק",
+            await self.notifier.send(t("n.water_title"), t("n.water_body"),
                                      key="water", cooldown=6 * 3600, priority=3, tags=["droplet"])
 
     async def on_run_finished(self) -> None:
@@ -335,9 +326,10 @@ class State:
             self.heavy_ts = 0
             return
         if not self.status.get("problem"):
-            names = self.room_names(rooms) if rooms else []
-            msg = f"ניקה: {', '.join(names)}" if names else "סיים את הניקוי"
-            await self.notifier.send("Rubi סיים 🧹", msg, priority=2, tags=["broom"])
+            with i18n.using(i18n.household()):
+                names = self.room_names(rooms) if rooms else []
+                msg = t("n.done_rooms", rooms=", ".join(names)) if names else t("n.done_body")
+                await self.notifier.send(t("n.done_title"), msg, priority=2, tags=["broom"])
         self.pending_rooms = []
         self.heavy_ts = 0  # pull new record + consumables soon
 
@@ -409,6 +401,7 @@ UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 @app.middleware("http")
 async def guard(request: Request, call_next):
     """Same-origin writes, security headers and cache rules for every response."""
+    i18n.use(i18n.pick(request.headers.get("x-rubi-lang")) or i18n.pick(request.headers.get("accept-language")))
     origin = request.headers.get("origin")
     if request.method in UNSAFE_METHODS and origin and urlsplit(origin).netloc != request.headers.get("host"):
         return JSONResponse({"detail": "cross-origin request blocked"}, status_code=403)
@@ -426,7 +419,7 @@ async def guard(request: Request, call_next):
 
 def _need_connection() -> None:
     if not S.connected:
-        raise HTTPException(503, S.error or "Connecting to robot…")
+        raise HTTPException(503, S.error or t("e.connecting"))
 
 
 @app.websocket("/api/camera")
@@ -435,6 +428,11 @@ async def camera_socket(socket: WebSocket):
 
 
 # ------------------------------------------------------------------ API
+def public_status() -> dict:
+    """The robot status, with the problem described in this phone's language."""
+    return {**S.status, "problem": problem_text(S.status.get("problem"))}
+
+
 @app.get("/api/state")
 async def get_state(fresh: bool = False):
     _need_connection()
@@ -448,7 +446,8 @@ async def get_state(fresh: bool = False):
         "demo": MOCK,
         "routines": S.db.routines(),
         "maintenance_history": S.db.maintenance_history(),
-        "status": S.status,
+        "lang": i18n.household(),
+        "status": public_status(),
         "current_rooms": S.pending_rooms if S.status.get("in_cleaning") else [],
         "run": {
             "rooms": S.job_rooms,
@@ -480,7 +479,7 @@ async def map_meta():
 async def map_png(v: int | None = None):
     png, _, captured, _ = await S.display_map(v)
     if v is not None and v != int(captured * 1000):
-        raise HTTPException(409, "המפה התעדכנה")
+        raise HTTPException(409, t("e.map_changed"))
     cache = "private, max-age=86400, immutable" if v is not None else "no-store"
     return Response(png, media_type="image/png", headers={"Cache-Control": cache})
 
@@ -503,7 +502,7 @@ async def command(action: str):
             await S.robot.command(action)
     await asyncio.sleep(1.5)
     await S.refresh_status()
-    return S.status
+    return public_status()
 
 
 FAN_CODES = {"quiet": 101, "balanced": 102, "turbo": 103, "max": 104, "max_plus": 108}
@@ -536,13 +535,13 @@ async def start_job(rooms: list[int] | None, fan: int, water: int, route: int | 
 
 def validate_clean(rooms, mode, fan, water_level, route, repeat):
     if rooms is not None and (not rooms or not set(rooms) <= {r["id"] for r in S.rooms_raw}):
-        raise HTTPException(422, "בחרו חדרים מהמפה הנוכחית")
+        raise HTTPException(422, t("e.pick_rooms"))
     if rooms is None and repeat > 1 and not S.rooms_raw:
-        raise HTTPException(409, "רשימת החדרים עדיין נטענת")
+        raise HTTPException(409, t("e.rooms_loading"))
     if mode not in {"vacuum", "mop", "vac_and_mop", "vac_then_mop"} or fan not in FAN_CODES or route not in ROUTE_CODES:
-        raise HTTPException(422, "הגדרות הניקוי אינן זמינות")
+        raise HTTPException(422, t("e.bad_settings"))
     if repeat not in (1, 2) or not 1 <= water_level <= 30:
-        raise HTTPException(422, "בדקו את כמות המים ומספר המעברים")
+        raise HTTPException(422, t("e.bad_water"))
 
 
 class Routine(BaseModel):
@@ -559,7 +558,7 @@ class Routine(BaseModel):
         values = self.model_dump()
         values["name"] = self.name.strip()
         if not values["name"]:
-            raise HTTPException(422, "תנו לרוטינה שם")
+            raise HTTPException(422, t("e.routine_name"))
         values["rooms"] = list(dict.fromkeys(self.rooms))
         validate_clean(self.rooms, self.mode, self.fan, self.water_level, self.route, self.repeat)
         return values
@@ -572,7 +571,7 @@ async def create_routine(routine: Routine):
 
 def require_revision(success: bool) -> None:
     if not success:
-        raise HTTPException(409, "הרוטינה השתנתה במכשיר אחר. פתחו אותה מחדש")
+        raise HTTPException(409, t("e.routine_changed"))
 
 
 @app.put("/api/routines/{routine_id}")
@@ -591,13 +590,13 @@ async def delete_routine(routine_id: int, revision: int = Query(ge=1)):
 async def run_routine(routine_id: int, revision: int = Query(ge=1)):
     _need_connection()
     if S.routine_start_lock.locked():
-        raise HTTPException(409, "כבר נשלחה בקשת הפעלה")
+        raise HTTPException(409, t("e.routine_pending"))
     async with S.routine_start_lock:
         await S.refresh_status()
         if S.job or S.status.get("in_cleaning") or S.status.get("problem") or S.status.get("state") not in {
             "idle", "charging", "charging_complete", "sleeping", "standby"
         }:
-            raise HTTPException(409, "אפשר להפעיל רוטינה כשהרובוט פנוי")
+            raise HTTPException(409, t("e.routine_busy"))
         saved = next((r for r in S.db.routines() if r["id"] == routine_id), None)
         require_revision(saved is not None and saved["revision"] == revision)
         return await clean_rooms(**{k: v for k, v in saved.items() if k not in {"id", "revision", "name"}})
@@ -645,14 +644,14 @@ async def clean_rooms(
     await begin_job(rooms, mode, fan, water_level, route, repeat, ordered)
     await asyncio.sleep(1.5)
     await S.refresh_status()
-    return {"started": rooms or "all", "status": S.status}
+    return {"started": rooms or "all", "status": public_status()}
 
 
 async def _need_run() -> None:
     _need_connection()
     await S.refresh_status(allow_cached=True)
     if not S.status.get("in_cleaning"):
-        raise HTTPException(409, "Rubi לא באמצע ניקוי")
+        raise HTTPException(409, t("e.not_cleaning"))
 
 
 @app.post("/api/run/skip")
@@ -673,7 +672,7 @@ async def later_room(room: int = Body(...), on: bool = Body(True)):
     """Move a room Rubi hasn't reached yet to the end of the run (or undo that)."""
     await _need_run()
     if room not in S.job_rooms or room in (S.map_meta.get("cleaned_rooms") or []):
-        raise HTTPException(409, "אפשר לדחות רק חדר שעוד לא נוקה בסבב הזה")
+        raise HTTPException(409, t("e.cant_defer"))
     if not on:
         S.later_when_reached.discard(room)
         if room in S.deferred and room != S.current_room:
@@ -691,7 +690,7 @@ async def resolve():
     async with S.lock:
         await S.robot.resolve_error()
     await S.refresh_status()
-    return S.status
+    return public_status()
 
 
 @app.get("/api/notify")
@@ -702,8 +701,8 @@ async def notify_info():
 
 @app.post("/api/notify/test")
 async def notify_test():
-    ok = await S.notifier.send("שלום מ-Rubi 👋", "ההתראות עובדות. מעכשיו תקבלו הודעה אם הוא נתקע או צריך משהו.",
-                               priority=3, tags=["robot"])
+    with i18n.using(i18n.household()):
+        ok = await S.notifier.send(t("n.test_title"), t("n.test_body"), priority=3, tags=["robot"])
     if not ok:
         raise HTTPException(502, "Could not reach ntfy")
     return {"ok": True}
@@ -712,8 +711,8 @@ async def notify_test():
 @app.post("/api/maintenance/{key}/reset")
 async def reset(key: str):
     _need_connection()
-    if key not in {item[0] for item in maintenance.ITEMS if item[5]}:
-        raise HTTPException(400, "חלק לא מוכר")
+    if key not in {item[0] for item in maintenance.ITEMS if item[4]}:
+        raise HTTPException(400, t("e.unknown_part"))
     async with S.lock:
         try:
             await S.robot.reset_consumable(key)
@@ -741,17 +740,26 @@ async def record_bag_change():
 @app.put("/api/rooms/{room_id}")
 async def update_room(room_id: int, name: str = Body(embed=True)):
     if room_id not in {r["id"] for r in S.rooms_raw}:
-        raise HTTPException(404, "חדר לא נמצא במפה")
+        raise HTTPException(404, t("e.room_missing"))
     name = " ".join(name.split())  # trim and collapse inner whitespace / newlines
     if not name:
-        raise HTTPException(422, "הזינו שם לחדר")
+        raise HTTPException(422, t("e.room_empty"))
     if len(name) > 40:
-        raise HTTPException(422, "שם החדר ארוך מדי (עד 40 תווים)")
+        raise HTTPException(422, t("e.room_long"))
     cfg = S.rooms_cfg()
     c = cfg.setdefault(str(room_id), {})
     c["name"] = name
     S.save_rooms(cfg)
     return c
+
+
+@app.put("/api/language")
+async def set_language(lang: str = Body(embed=True)):
+    """The household language: used for phone notifications and as the default for new phones."""
+    if lang not in i18n.LANGS:
+        raise HTTPException(422, t("e.bad_lang"))
+    i18n.set_household(lang)
+    return {"lang": lang}
 
 
 # ------------------------------------------------------------------ website

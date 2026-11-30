@@ -4,20 +4,17 @@ from __future__ import annotations
 
 import time
 
+from .i18n import t
+
 DAY = 86400
 
-# key, Hebrew label, work field, left field, unit, resettable, what to do
+# key, work field, left field, unit, resettable  (label and action live in i18n as m.<key>, m.<key>_do)
 ITEMS = [
-    ("sensor", "ניקוי חיישנים", "sensor_dirty_time", "sensor_time_left", "hours", True,
-     "לנגב את החיישנים במטלית יבשה"),
-    ("side_brush", "מברשת צד", "side_brush_work_time", "side_brush_time_left", "hours", True,
-     "להחליף מברשת צד"),
-    ("filter", "מסנן", "filter_work_time", "filter_time_left", "hours", True,
-     "להחליף מסנן"),
-    ("main_brush", "מברשת ראשית", "main_brush_work_time", "main_brush_time_left", "hours", True,
-     "להחליף מברשת ראשית"),
-    ("strainer", "מסננת בתחנה", "strainer_work_times", "strainer_time_left", "washes", True,
-     "לנקות את מסננת המים בתחנה"),
+    ("sensor", "sensor_dirty_time", "sensor_time_left", "hours", True),
+    ("side_brush", "side_brush_work_time", "side_brush_time_left", "hours", True),
+    ("filter", "filter_work_time", "filter_time_left", "hours", True),
+    ("main_brush", "main_brush_work_time", "main_brush_time_left", "hours", True),
+    ("strainer", "strainer_work_times", "strainer_time_left", "washes", True),
 ]
 
 
@@ -44,7 +41,7 @@ def usage_rates(records: list[dict], now: float | None = None, window_days: int 
 
 def plan(consumables: dict, rates: dict) -> list[dict]:
     out = []
-    for key, label, wf, lf, unit, resettable, action in ITEMS:
+    for key, wf, lf, unit, resettable in ITEMS:
         work, left = consumables.get(wf), consumables.get(lf)
         if work is None or left is None:
             continue
@@ -68,8 +65,8 @@ def plan(consumables: dict, rates: dict) -> list[dict]:
 
         out.append({
             "key": key,
-            "label": label,
-            "action": action,
+            "label": t(f"m.{key}"),
+            "action": t(f"m.{key}_do"),
             "unit": unit,
             "used": round(work_u, 1),
             "left": round(left_u, 1),

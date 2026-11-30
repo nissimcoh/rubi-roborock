@@ -13,6 +13,9 @@ from fastapi import WebSocket, WebSocketDisconnect
 from roborock.protocols.camera_signaling import parse_ice_candidate
 from roborock.roborock_typing import RoborockCommand as Command
 
+from . import i18n
+from .i18n import t
+
 log = logging.getLogger("rubi.camera")
 # Linear velocity in m/s, angular velocity in radians/s. Each pulse expires on the robot.
 # Joystick limits. Each pulse expires on the robot, so a lost connection stops it within PULSE_MS.
@@ -25,9 +28,9 @@ def joystick(msg) -> tuple[float, float]:
     try:
         v, w = float(msg.get("v", 0)), float(msg.get("w", 0))
     except (TypeError, ValueError):
-        raise CameraError("פקודת נהיגה לא תקינה") from None
+        raise CameraError(t("c.bad_drive")) from None
     if not (math.isfinite(v) and math.isfinite(w)):
-        raise CameraError("פקודת נהיגה לא תקינה")
+        raise CameraError(t("c.bad_drive"))
     v, w = max(-1.0, min(1.0, v)), max(-1.0, min(1.0, w))
     return round(v * (MAX_FORWARD if v > 0 else MAX_BACK), 3), round(w * MAX_TURN, 3)
 
@@ -46,10 +49,10 @@ def same_origin(socket):
 async def receive(socket):
     raw = await asyncio.wait_for(socket.receive_text(), 20)
     if len(raw) > 100_000:
-        raise CameraError("בקשת מצלמה גדולה מדי")
+        raise CameraError(t("c.too_big"))
     message = json.loads(raw)
     if not isinstance(message, dict):
-        raise CameraError("התקבלה בקשת מצלמה לא תקינה")
+        raise CameraError(t("c.bad_request"))
     return message
 
 
@@ -72,7 +75,7 @@ def password_candidates(start: dict, data_dir: Path) -> list[tuple[str, int | No
     if pattern is not None:
         if (not isinstance(pattern, list) or not 4 <= len(pattern) <= 9 or len(set(pattern)) != len(pattern)
                 or not all(isinstance(i, int) and 0 <= i <= 8 for i in pattern)):
-            raise CameraError("ציירו תבנית של לפחות 4 נקודות")
+            raise CameraError(t("c.pattern_short"))
         stored = None
         with suppress(OSError, ValueError, AttributeError):
             stored = json.loads(_pattern_file(data_dir).read_text()).get("pattern_base")
@@ -80,7 +83,7 @@ def password_candidates(start: dict, data_dir: Path) -> list[tuple[str, int | No
         return [("".join(str(i + base) for i in pattern), base) for base in bases]
     pin = start.get("pin", "")
     if not isinstance(pin, str) or not pin.isascii() or not pin.isdigit() or len(pin) > 32:
-        raise CameraError("הזינו את קוד הצפייה של Roborock")
+        raise CameraError(t("c.enter_code"))
     return [(pin, None)]
 
 
@@ -88,17 +91,17 @@ async def remote(channel, command, params=None):
     # Use the same single transport as preview so a motion pulse is never replayed by channel fallback.
     reply = await channel.send_command(command, params=params)
     if reply not in ({}, ["ok"], "ok"):
-        raise CameraError("הרובוט לא אישר את פקודת הנהיגה")
+        raise CameraError(t("c.drive_refused"))
 
 
 async def session(socket, state, props):
     camera = props.camera
     start = await receive(socket)
     if start.get("type") != "start":
-        raise CameraError("הזינו את קוד הצפייה של Roborock")
+        raise CameraError(t("c.enter_code"))
     candidates = password_candidates(start, state.data_dir)
     if time.monotonic() < state.camera_login_after:
-        raise CameraError("המתינו כמה שניות לפני ניסיון חיבור נוסף")
+        raise CameraError(t("c.wait"))
     pin = None
     for code, base in candidates:
         try:
@@ -113,7 +116,7 @@ async def session(socket, state, props):
         break
     if pin is None:
         state.camera_login_after = time.monotonic() + 10
-        raise CameraError("הקוד לא התקבל. נסו שוב, ובדקו שהצפייה מרחוק מופעלת באפליקציית Roborock.")
+        raise CameraError(t("c.code_rejected"))
 
     preview = driving = offered = answered = voice = moved = False
     seq = 0
@@ -134,7 +137,7 @@ async def session(socket, state, props):
             if kind == "close":
                 break
             if not answered and time.monotonic() > deadline:
-                raise CameraError("פג הזמן לחיבור הווידאו")
+                raise CameraError(t("c.video_timeout"))
             if kind == "ping":
                 await socket.send_json({"type": "pong"})
             elif kind == "offer" and not offered:
@@ -155,7 +158,7 @@ async def session(socket, state, props):
                 st = state.status
                 if (state.job or st.get("in_cleaning") or st.get("in_returning") or st.get("problem")
                         or st.get("state") not in {"idle", "charging", "charging_complete", "standby"}):
-                    raise CameraError("נהיגה זמינה כשרובי פנוי או בתחנה")
+                    raise CameraError(t("c.drive_when_free"))
                 driving = True
                 await remote(camera.rpc_channel, Command.APP_RC_START)
                 await socket.send_json({"type": "armed"})
@@ -179,7 +182,7 @@ async def session(socket, state, props):
                     {"velocity": 0, "omega": 0, "seqnum": seq, "duration": PULSE_MS}
                 ])
             else:
-                raise CameraError("בקשת המצלמה אינה זמינה במצב הנוכחי")
+                raise CameraError(t("c.not_now"))
     finally:
         for active, stop in ((voice, camera.stop_voice_chat),
                              (driving, lambda: remote(camera.rpc_channel, Command.APP_RC_END)),
@@ -202,21 +205,22 @@ async def serve(socket: WebSocket, state):
     if not same_origin(socket):
         await socket.close(code=1008)
         return
+    i18n.use(i18n.pick(socket.query_params.get("lang")) or i18n.pick(socket.headers.get("accept-language")))
     await socket.accept()
     try:
         props = getattr(state.robot, "p", None)
         if not state.connected or state.error or state.status.get("state") == "device_offline":
-            raise CameraError("אין קשר עם הרובוט כרגע")
+            raise CameraError(t("c.offline"))
         if not getattr(props, "camera", None):
-            raise CameraError("המצלמה אינה זמינה בחיבור הנוכחי")
+            raise CameraError(t("c.unavailable"))
         if state.camera_lock.locked():
-            raise CameraError("המצלמה כבר פתוחה במכשיר אחר")
+            raise CameraError(t("c.busy"))
         async with state.camera_lock:
             await session(socket, state, props)
     except WebSocketDisconnect:
         return
     except Exception as exc:
-        detail = str(exc) if isinstance(exc, CameraError) else "החיבור למצלמה הסתיים. בדקו שהצפייה מרחוק מופעלת ושהמצלמה פנויה."
+        detail = str(exc) if isinstance(exc, CameraError) else t("c.ended")
         if isinstance(exc, CameraError):
             log.info("Camera session ended: %s", exc)
         else:

@@ -66,8 +66,8 @@
   function tick(s) {
     if (session !== s) return;
     const now = performance.now();
-    if (now > s.deadline && !s.playing) return finish("לא התקבלה תמונה מהרובוט. אפשר לנסות שוב.");
-    if (now - s.lastPong > 20000) return finish("הקשר למצלמה נותק.");
+    if (now > s.deadline && !s.playing) return finish(T("cam.noImage"));
+    if (now - s.lastPong > 20000) return finish(T("cam.lost"));
     if (now - s.lastPing > 5000) {
       s.lastPing = now;
       send(s, { type: "ping" });
@@ -85,7 +85,7 @@
     arm.disabled = !isLive || s.arming;
     if (!isLive) {
       release();
-      if (s.playing && now - s.lastFrame > 7000) return finish("השידור נעצר. אפשר להתחבר מחדש.");
+      if (s.playing && now - s.lastFrame > 7000) return finish(T("cam.stopped"));
     }
     if (s.stick && !s.movePending && now >= s.nextMove) {
       s.movePending = true;
@@ -116,7 +116,7 @@
         };
         peer.onconnectionstatechange = () => {
           if (session !== s) return;
-          if (["failed", "disconnected"].includes(peer.connectionState)) finish("הקשר למצלמה נותק.");
+          if (["failed", "disconnected"].includes(peer.connectionState)) finish(T("cam.lost"));
         };
         s.stream = new MediaStream();
         peer.ontrack = ({ track }) => {
@@ -124,7 +124,7 @@
           s.stream.addTrack(track);
           if (track.kind !== "video") return;
           video.srcObject = s.stream;
-          video.play().catch(() => { if (session === s) finish("לא הצלחנו להפעיל את הווידאו."); });
+          video.play().catch(() => { if (session === s) finish(T("cam.playFailed")); });
           const frame = () => {
             if (session !== s) return;
             if (!s.playing) showLive(s);
@@ -163,7 +163,7 @@
         s.armed = true;
         arm.setAttribute("aria-pressed", "true");
         joy.hidden = false;
-        $("liveBadge").textContent = "נהיגה ידנית";
+        $("liveBadge").textContent = T("cam.driving");
         break;
       case "voice":
         s.voiceOn = msg.on;
@@ -178,7 +178,7 @@
   function setImmersive(on) {
     dialog.classList.toggle("immersive", on);
     $("liveFull").textContent = on ? "⤡" : "⤢";
-    $("liveFull").setAttribute("aria-label", on ? "יציאה ממסך מלא" : "מסך מלא");
+    $("liveFull").setAttribute("aria-label", T(on ? "cam.exitFull" : "cam.full"));
     if (on && dialog.requestFullscreen && !document.fullscreenElement) dialog.requestFullscreen().catch(() => {});
     if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
   }
@@ -191,7 +191,7 @@
     dialog.showModal();
     if (state?.demo || !window.isSecureContext || !window.RTCPeerConnection) {
       form.hidden = true;
-      status.textContent = state?.demo ? "מצלמה זמינה בחיבור לרובוט הביתי." : "לצפייה פתחו את Rubi בכתובת HTTPS.";
+      status.textContent = T(state?.demo ? "cam.demo" : "cam.https");
     }
   };
   form.onsubmit = event => {
@@ -203,13 +203,13 @@
 
   function connect(credential) {
     if (session) return;
-    const socket = new WebSocket(new URL("/api/camera", location.href).href.replace(/^http/, "ws"));
+    const socket = new WebSocket(new URL(`/api/camera?lang=${LANG}`, location.href).href.replace(/^http/, "ws"));
     const now = performance.now();
     const s = session = { socket, seen: new Set(), deadline: now + 50000, nextMove: 0,
       nextPoll: 0, lastPing: now, lastPong: now, lastFrame: 0 };
     form.hidden = true;
-    status.textContent = "מתחבר למצלמה…";
-    $("liveBadge").textContent = "שידור חי";
+    status.textContent = T("cam.connecting");
+    $("liveBadge").textContent = T("cam.live");
     socket.onopen = () => {
       if (session !== s) return;
       send(s, { type: "start", ...credential });
@@ -219,10 +219,10 @@
     let chain = Promise.resolve();
     socket.onmessage = event => {
       chain = chain.then(() => signal(s, JSON.parse(event.data))).catch(() => {
-        if (session === s) finish("לא הצלחנו לפתוח את השידור באייפון.");
+        if (session === s) finish(T("cam.iphone"));
       });
     };
-    socket.onclose = () => { if (session === s) finish("הקשר למצלמה נסגר."); };
+    socket.onclose = () => { if (session === s) finish(T("cam.closed")); };
     s.timer = setInterval(() => tick(s), 100);
   }
 
@@ -281,13 +281,13 @@
     const drawn = trace;
     resetPad();
     if (drawn.length >= 4) connect({ pattern: drawn });
-    else if (drawn.length) status.textContent = "התבנית צריכה לעבור דרך לפחות 4 נקודות.";
+    else if (drawn.length) status.textContent = T("cam.short");
   };
   $("usePin").onclick = () => {
     const pinMode = $("pinFields").hidden;
     $("pinFields").hidden = !pinMode;
     $("patternBox").hidden = pinMode;
-    $("usePin").textContent = pinMode ? "יש לי תבנית" : "יש לי קוד מספרי";
+    $("usePin").textContent = T(pinMode ? "cam.usePattern" : "cam.usePin");
     if (pinMode) $("cameraPin").focus();
   };
 
@@ -313,20 +313,20 @@
         await s.audio.sender.replaceTrack(s.mic.getAudioTracks()[0]);
       }
     } catch {
-      $("liveBadge").textContent = "צריך לאשר גישה למיקרופון";
+      $("liveBadge").textContent = T("cam.mic");
       return;
     }
     if (session !== s) return;
     s.mic.getAudioTracks().forEach(t => { t.enabled = true; });
     s.talking = true;
     talkBtn.classList.add("talking");
-    talkBtn.querySelector("span").textContent = "מדבר…";
+    talkBtn.querySelector("span").textContent = T("cam.talking");
     syncVoice(s);
   }
   function stopTalk() {
     const s = session;
     talkBtn.classList.remove("talking");
-    talkBtn.querySelector("span").textContent = "החזיקו לדבר";
+    talkBtn.querySelector("span").textContent = T("cam.talk");
     if (!s?.talking) return;
     s.talking = false;
     s.mic?.getAudioTracks().forEach(t => { t.enabled = false; });
@@ -348,7 +348,7 @@
       return release();
     }
     s.arming = arm.disabled = true;
-    $("liveBadge").textContent = "מפעיל נהיגה…";
+    $("liveBadge").textContent = T("cam.startDrive");
     send(s, { type: "arm" });
   };
 

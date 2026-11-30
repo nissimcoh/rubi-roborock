@@ -9,8 +9,11 @@ def names(client):
     return {r["id"]: r["name"] for r in client.get("/api/state").json()["rooms"]}
 
 
-def test_default_names_are_hebrew(client):
-    assert set(names(client).values()) >= {"מטבח", "פינת אוכל", "סלון", "חדר שינה"}
+def test_default_names_follow_the_phone_language(client):
+    he = {r["id"]: r["name"] for r in client.get("/api/state", headers={"X-Rubi-Lang": "he"}).json()["rooms"]}
+    en = {r["id"]: r["name"] for r in client.get("/api/state", headers={"X-Rubi-Lang": "en"}).json()["rooms"]}
+    assert he[3] == "סלון" and en[3] == "Living room"
+    assert he[2] == "פינת אוכל" and en[2] == "Dining room"
 
 
 def test_rename_room(client, S):

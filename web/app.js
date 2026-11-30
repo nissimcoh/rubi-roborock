@@ -1,30 +1,23 @@
 "use strict";
 
-const MODE_HE = { vacuum: "שאיבה", vac_and_mop: "שאיבה ושטיפה", mop: "שטיפה" };
-const FAN_HE = { quiet: "שקט", balanced: "רגיל", turbo: "טורבו", max: "חזק", max_plus: "מקס+" };
-const WATER_ALL_HE = { slight: "מעט מאוד", low: "מעט", gentle: "עדין", medium: "בינוני", moderate: "בינוני+", high: "הרבה", extreme: "מקסימום" };
-const FAN_ALL_HE = { ...FAN_HE, off: "כבויה", smart_mode: "חכמה", custom: "מותאמת" };
-const MODE_DESC = {
-  vac_then_mop: "קודם שואב את הכל, חוזר לתחנה ואז יוצא לשטוף. הכי יסודי.",
-  vac_and_mop: "שואב ושוטף באותו מעבר. מתאים לניקוי יומי.",
-  mop: "רק שטיפה, בלי שאיבה. לפעם אחת.",
-  vacuum: "רק שאיבה, המגבים לא יורדים. לפעם אחת.",
-};
-const ROUTE_HE = { fast: "מהיר", standard: "רגיל", deep_plus: "יסודי" };
-const WATER_RANGES = [[3, "מעט מאוד"], [7, "מעט"], [12, "עדין"], [17, "בינוני"], [22, "בינוני+"], [27, "הרבה"], [30, "מקסימום"]];
-const waterName = (lvl) => (WATER_RANGES.find(([max]) => lvl <= max) || [0, "מקסימום"])[1];
+const FANS = ["quiet", "balanced", "turbo", "max", "max_plus"];
+const ROUTES = ["fast", "standard", "deep_plus"];
+const fanName = (f) => T(`fan.${f}`);
+const routeName = (r) => T(`route.${r}`);
+const WATER_STEPS = [3, 7, 12, 17, 22, 27, 30];  // slider position -> named amount (water.1 .. water.7)
+const waterName = (lvl) => T(`water.${(WATER_STEPS.findIndex((max) => lvl <= max) + 1) || 7}`);
 const waterLevelOf = (s) => (s.water_code > 220 ? s.water_code - 220 : 15);
 
-/** e.g. "שואב בעוצמת טורבו ושוטף, מים: הרבה (26), מסלול רגיל" */
+/** e.g. "Vacuuming at Turbo and mopping, water: A lot (26), Standard route" */
 function howText(s) {
-  const fan = FAN_ALL_HE[s.fan] || s.fan;
+  const fan = T(`fan.${s.fan}`) === `fan.${s.fan}` ? s.fan : fanName(s.fan);
   const lvl = waterLevelOf(s);
-  const water = s.water_code > 220 ? `${waterName(lvl)} (${lvl})` : (WATER_ALL_HE[s.water] || s.water);
-  const route = ROUTE_HE[s.route] ? `, מסלול ${ROUTE_HE[s.route]}` : "";
-  if (s.mode === "vacuum") return `שואב בעוצמת ${fan}${route}`;
-  if (s.mode === "mop") return `שוטף, מים: ${water}${route}`;
-  if (s.mode === "vac_and_mop") return `שואב בעוצמת ${fan} ושוטף, מים: ${water}${route}`;
-  return MODE_HE[s.mode] || "";
+  const water = s.water_code > 220 ? `${waterName(lvl)} (${lvl})` : T(`waterMode.${s.water}`).replace(/^waterMode\./, "");
+  const route = ROUTES.includes(s.route) ? T("how.route", { route: routeName(s.route) }) : "";
+  if (s.mode === "vacuum") return T("how.vacuum", { fan, route });
+  if (s.mode === "mop") return T("how.mop", { water, route });
+  if (s.mode === "vac_and_mop") return T("how.both", { fan, water, route });
+  return s.mode ? T(`mode.${s.mode}`).replace(/^mode\..*/, "") : "";
 }
 const RING_LEN = 2 * Math.PI * 94;
 
@@ -49,7 +42,7 @@ function toast(msg, ms = 2600) {
 
 async function api(path, opts = {}) {
   const res = await fetch(path, {
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-Rubi-Lang": LANG },
     ...opts,
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
@@ -61,36 +54,23 @@ async function api(path, opts = {}) {
   return res.json();
 }
 
-// ---------------------------------------------------------------- wording
-/** Hebrew definite article: "מטבח" -> "המטבח", but "החדר הגדול" stays. */
-const def = (name) => {
-  if (!/^[א-ת]/.test(name) || name.startsWith("ה")) return name;
-  const w = name.split(" ");
-  // construct-state names: "חדר אורחים" -> "חדר האורחים", "פינת אוכל" -> "פינת האוכל"
-  if (w.length === 2 && ["חדר", "פינת", "חדרון"].includes(w[0]) && !w[1].startsWith("ה")) return `${w[0]} ה${w[1]}`;
-  return `ה${name}`;
-};
-function joinHe(list) {
-  const d = list.map(def);
-  if (d.length <= 1) return d.join("");
-  return `${d.slice(0, -1).join(", ")} ו${d[d.length - 1]}`;
-}
+// ---------------------------------------------------------------- wording (grammar helpers live in i18n.js)
 function agoShort(ts) {
   if (!ts) return null;
   const d = (Date.now() / 1000 - ts) / 86400;
-  if (d < 1 / 24) return "עכשיו";
-  if (d < 1) return `לפני ${Math.max(1, Math.round(d * 24))} שע׳`;
-  if (d < 1.5) return "אתמול";
-  if (d > 30) return "לפני יותר מחודש";
-  return `לפני ${Math.round(d)} ימים`;
+  if (d < 1 / 24) return T("ago.now");
+  if (d < 1) return T("ago.hours", { n: Math.max(1, Math.round(d * 24)) });
+  if (d < 1.5) return T("ago.yesterday");
+  if (d > 30) return T("ago.month");
+  return T("ago.days", { n: Math.round(d) });
 }
 function whenText(days) {
   if (days === null || days === undefined) return "";
-  if (days <= 0) return "עכשיו";
-  if (days === 1) return "מחר";
-  if (days < 14) return `בעוד ${days} ימים`;
-  if (days < 60) return `בעוד ${Math.round(days / 7)} שבועות`;
-  return `בעוד ${Math.round(days / 30)} חודשים`;
+  if (days <= 0) return T("in.now");
+  if (days === 1) return T("in.tomorrow");
+  if (days < 14) return T("in.days", { n: days });
+  if (days < 60) return T("in.weeks", { n: Math.round(days / 7) });
+  return T("in.months", { n: Math.round(days / 30) });
 }
 
 /** Decide which picture + headline describes the robot right now. */
@@ -100,32 +80,33 @@ function describe(st) {
   const current = (st.current_rooms || []).map((id) => roomsById[id]).filter(Boolean);
 
   if (s.problem) {
-    return { mode: "error", head: "Rubi צריך עזרה", sub: s.problem };
+    return { mode: "error", head: T("head.help"), sub: s.problem };
   }
   switch (s.state) {
     case "returning_home": case "docking":
-      return { mode: "returning", head: "חוזר לתחנה", sub: "סיים לנקות, בדרך הביתה" };
+      return { mode: "returning", head: T("head.returning"), sub: T("sub.returning") };
     case "paused":
-      return { mode: "paused", head: "מושהה", sub: `ימשיך מאותה נקודה: ${howText(s)}` };
+      return { mode: "paused", head: T("head.paused"), sub: T("sub.paused", { how: howText(s) }) };
     case "emptying_the_bin":
-      return { mode: "dockbusy", head: "מרוקן אבק לתחנה", sub: "עוד כמה שניות וזה נגמר" };
+      return { mode: "dockbusy", head: T("head.emptying"), sub: T("sub.emptying") };
     case "washing_the_mop": case "washing_the_mop_2": case "back_to_dock_washing_duster": case "going_to_wash_the_mop":
-      return { mode: "dockbusy", head: "שוטף את המגבים", sub: "התחנה מנקה את המגבים במים נקיים" };
+      return { mode: "dockbusy", head: T("head.washing"), sub: T("sub.washing") };
     case "error":
-      return { mode: "error", head: "Rubi צריך עזרה", sub: "יש תקלה. כדאי לבדוק אותו." };
+      return { mode: "error", head: T("head.help"), sub: T("sub.error") };
     case "device_offline":
-      return { mode: "error", head: "Rubi לא מחובר", sub: "בדקו שהוא דלוק ומחובר ל-Wi-Fi" };
+      return { mode: "error", head: T("head.offline"), sub: T("sub.offline") };
   }
   if (s.job_phase === 1 && !s.in_cleaning) {
-    return { mode: "dockbusy", head: "סיים לשאוב, עכשיו שטיפה", sub: "שוטף את המגבים ויוצא לשלב השני" };
+    return { mode: "dockbusy", head: T("head.phase2"), sub: T("sub.phase2") };
   }
   if (s.in_cleaning && s.job_phase) {
-    const where = current.length ? ` את ${joinHe(current)}` : "";
-    const verb = s.job_phase === 1 ? "שואב" : "שוטף";
-    return { mode: "cleaning", head: `שלב ${s.job_phase} מתוך 2: ${verb}${where}`, sub: howText(s) };
+    const where = current.length ? T("where", { rooms: joinRooms(current) }) : "";
+    const verb = T(s.job_phase === 1 ? "verb.vacuum" : "verb.mop");
+    return { mode: "cleaning", head: T("head.phase", { n: s.job_phase, verb, where }), sub: howText(s) };
   }
   if (s.in_cleaning) {
-    const head = current.length ? `מנקה את ${joinHe(current)}` : s.state === "cleaning" ? "מנקה את כל הבית" : "מנקה";
+    const head = current.length ? T("head.cleaningRooms", { rooms: joinRooms(current) })
+      : s.state === "cleaning" ? T("head.cleaningHome") : T("head.cleaning");
     return { mode: "cleaning", head, sub: howText(s) };
   }
   if (s.charging || s.state === "charging" || s.state === "charging_complete") {
@@ -133,11 +114,11 @@ function describe(st) {
     const last = st.last_clean ? agoShort(st.last_clean.end || st.last_clean.begin) : null;
     return {
       mode: "docked", full,
-      head: full ? "בבית ומוכן לעבודה" : `נטען, ${s.battery}%`,
-      sub: last ? `ניקוי אחרון: ${last}` : "",
+      head: full ? T("head.ready") : T("head.charging", { pct: s.battery }),
+      sub: last ? T("sub.last", { when: last }) : "",
     };
   }
-  return { mode: "idle", full: false, head: "ממתין", sub: "לא על התחנה" };
+  return { mode: "idle", full: false, head: T("head.idle"), sub: T("sub.idle") };
 }
 
 // ---------------------------------------------------------------- render
@@ -147,7 +128,7 @@ function render() {
   const offline = Boolean(state.error || state.status.state === "device_offline");
   connectionLost = offline;
   $("conn").className = offline ? "conn bad" : "conn ok";
-  $("connectionText").textContent = offline ? "מנותק" : state.demo ? "מצב הדגמה" : "מחובר";
+  $("connectionText").textContent = T(offline ? "conn.offline" : state.demo ? "conn.demo" : "conn.online");
   $("notifyBlock").hidden = state.demo;
   const s = state.status;
   $("robotName").textContent = state.name;
@@ -162,21 +143,21 @@ function render() {
 
   const facts = [];
   if (d.mode === "cleaning" || d.mode === "paused") {
-    facts.push([Math.round(s.clean_time / 60), "דקות"], [s.clean_area, "מ״ר"], [`${s.battery}%`, "סוללה"]);
+    facts.push([Math.round(s.clean_time / 60), T("fact.min")], [s.clean_area, T("fact.area")], [`${s.battery}%`, T("fact.battery")]);
   } else {
     const last = state.last_clean ? agoShort(state.last_clean.end || state.last_clean.begin) : "–";
-    facts.push([`${s.battery}%`, "סוללה"], [last, "ניקוי אחרון"]);
+    facts.push([`${s.battery}%`, T("fact.battery")], [last, T("fact.last")]);
     const urgent = state.maintenance.filter((m) => m.level === "overdue" || m.level === "soon").length;
-    facts.push([urgent || "הכל תקין", urgent ? "לטפל" : "תחזוקה"]);
+    facts.push([urgent || T("fact.allGood"), T(urgent ? "fact.todo" : "fact.care")]);
   }
   $("facts").innerHTML = facts.map(([v, l]) => `<div><dt>${l}</dt><dd>${esc(v)}</dd></div>`).join("");
 
   // banner: only for things the family must act on
   const problems = [];
-  if (s.water_shortage) problems.push("המיכל של המים הנקיים ריק. צריך למלא אותו.");
-  if (s.dirty_water_box === "full_not_installed") problems.push("בדקו אם מיכל המים המלוכלכים מלא או חסר.");
-  if (s.dirty_water_box === "drain_error") problems.push("התחנה מדווחת על בעיית ניקוז.");
-  if (offline) problems.push("אין קשר עם הרובוט. מוצגים הנתונים האחרונים שהתקבלו.");
+  if (s.water_shortage) problems.push(T("banner.water"));
+  if (s.dirty_water_box === "full_not_installed") problems.push(T("banner.dirty"));
+  if (s.dirty_water_box === "drain_error") problems.push(T("banner.drain"));
+  if (offline) problems.push(T("banner.offline"));
   $("banner").textContent = problems.join(" ");
   $("banner").classList.toggle("hidden", problems.length === 0);
 
@@ -189,10 +170,10 @@ function render() {
 }
 
 const TOOL = {
-  whole: '<button class="tool" data-open="whole"><svg><use href="#i-whole"/></svg><span>כל הבית</span></button>',
-  home: '<button class="tool" data-cmd="home"><svg><use href="#i-dock"/></svg><span>לתחנה</span></button>',
-  locate: '<button class="tool" data-cmd="locate"><svg><use href="#i-ping"/></svg><span>איפה אתה?</span></button>',
-  cancel: '<button class="tool danger" data-cmd="cancel" data-confirm="לבטל את הניקוי ולהחזיר את Rubi לתחנה?"><svg><use href="#i-stop"/></svg><span>בטל וחזור</span></button>',
+  whole: `<button class="tool" data-open="whole"><svg><use href="#i-whole"/></svg><span>${T("tool.whole")}</span></button>`,
+  home: `<button class="tool" data-cmd="home"><svg><use href="#i-dock"/></svg><span>${T("tool.home")}</span></button>`,
+  locate: `<button class="tool" data-cmd="locate"><svg><use href="#i-ping"/></svg><span>${T("tool.locate")}</span></button>`,
+  cancel: `<button class="tool danger" data-cmd="cancel" data-confirm="${T("confirm.cancel")}"><svg><use href="#i-stop"/></svg><span>${T("tool.cancel")}</span></button>`,
 };
 
 function renderControls(d) {
@@ -200,25 +181,25 @@ function renderControls(d) {
   cta.classList.remove("secondary");
   let tools = [TOOL.whole, TOOL.home, TOOL.locate];
   if (d.mode === "error") {
-    cta.textContent = "טיפלתי, אפשר להמשיך";
+    cta.textContent = T("cta.resolve");
     cta.dataset.action = "resolve";
     tools = [TOOL.cancel, TOOL.home, TOOL.locate];
   } else if (d.mode === "cleaning") {
-    cta.textContent = "השהה";
+    cta.textContent = T("cta.pause");
     cta.dataset.action = "pause";
     cta.classList.add("secondary");
     tools = [TOOL.cancel, TOOL.locate];
   } else if (d.mode === "paused") {
-    cta.textContent = "המשך לנקות";
+    cta.textContent = T("cta.resume");
     cta.dataset.action = "start";
     tools = [TOOL.cancel, TOOL.home, TOOL.locate];
   } else if (d.mode === "returning") {
-    cta.textContent = "עצור כאן";
+    cta.textContent = T("cta.stop");
     cta.dataset.action = "stop";
     cta.classList.add("secondary");
     tools = [TOOL.locate];
   } else {
-    cta.textContent = "בחירת חדרים לניקוי";
+    cta.textContent = T("cta.rooms");
     cta.dataset.action = "rooms";
   }
   const html = tools.join("");
@@ -229,8 +210,6 @@ function renderControls(d) {
 }
 
 // ---------------------------------------------------------------- live run: skip / later
-/** "סלון" -> "בסלון", "החדר של הילדים" -> "בחדר של הילדים" */
-const inRoom = (name) => (name.startsWith("ה") ? `ב${name.slice(1)}` : `ב${name}`);
 function renderRun() {
   const run = state.run;
   $("runBlock").classList.toggle("hidden", !run || !run.rooms.length);
@@ -240,20 +219,20 @@ function renderRun() {
   const cleaning = state.status.in_cleaning;
   const now = cleaning ? run.current : null;
   $("runNow").innerHTML = now != null
-    ? `<h4>עכשיו ${esc(inRoom(names.get(now) || "חדר"))}</h4>
-       <div class="row"><button class="btn2" data-run="skip">דלג על החדר</button>
-       <button class="btn2 primary" data-run="later">לנקות אותו בסוף</button></div>`
-    : cleaning ? "<h4>בדרך לחדר הבא</h4>" : `<h4>אחר כך: ${esc(joinHe(run.deferred.map(id => names.get(id) || id)))}</h4>
-       <p class="hint start">כש-Rubi יחזור לתחנה הוא ייצא לחדרים שהשארתם לסוף.</p>`;
+    ? `<h4>${esc(T("run.now", { room: inRoom(names.get(now) || T("run.room")) }))}</h4>
+       <div class="row"><button class="btn2" data-run="skip">${T("run.skip")}</button>
+       <button class="btn2 primary" data-run="later">${T("run.later")}</button></div>`
+    : cleaning ? `<h4>${T("run.next")}</h4>` : `<h4>${esc(T("run.after", { rooms: joinRooms(run.deferred.map(id => names.get(id) || String(id))) }))}</h4>
+       <p class="hint start">${T("run.afterHint")}</p>`;
   const order = run.rooms.filter(id => !deferred.has(id)).concat(run.deferred);
   $("runList").innerHTML = cleaning ? order.map((id, i) => {
     let cls = "", tag = "", action = "";
-    if (cleaned.has(id) && !deferred.has(id)) { cls = "done"; tag = "נוקה"; }
-    else if (id === now) { cls = "now"; tag = "עכשיו"; }
+    if (cleaned.has(id) && !deferred.has(id)) { cls = "done"; tag = T("run.done"); }
+    else if (id === now) { cls = "now"; tag = T("run.nowTag"); }
     else if (deferred.has(id) || later.has(id)) {
-      cls = "later"; tag = "בסוף";
-      if (later.has(id)) action = `<button class="btn2" data-later="${id}" data-on="0">ביטול</button>`;
-    } else action = `<button class="btn2" data-later="${id}" data-on="1">לסוף</button>`;
+      cls = "later"; tag = T("run.lastTag");
+      if (later.has(id)) action = `<button class="btn2" data-later="${id}" data-on="0">${T("run.undo")}</button>`;
+    } else action = `<button class="btn2" data-later="${id}" data-on="1">${T("run.toEnd")}</button>`;
     return `<li class="${cls}"><span class="num">${cls === "done" ? "✓" : i + 1}</span>
       <span class="name">${esc(names.get(id) || id)}</span><span class="tag">${tag}</span>${action}</li>`;
   }).join("") : "";
@@ -264,11 +243,11 @@ $("runBlock").onclick = e => {
   if (!b) return;
   if (b.dataset.run) {
     const later = b.dataset.run === "later";
-    return run(later ? "דילג. יחזור לחדר הזה בסוף" : "דילג על החדר",
+    return run(T(later ? "toast.skippedLater" : "toast.skipped"),
                () => api("/api/run/skip", { method: "POST", body: { later } }));
   }
   const on = b.dataset.on === "1";
-  run(on ? "החדר עבר לסוף" : "החדר חזר למקומו",
+  run(T(on ? "toast.movedEnd" : "toast.movedBack"),
       () => api("/api/run/later", { method: "POST", body: { room: Number(b.dataset.later), on } }));
 };
 
@@ -310,7 +289,7 @@ $("orderList").onclick = e => {
 $("routineRooms").addEventListener("change", renderOrder);
 
 function openSheet(roomIds, routine = null) {
-  if (connectionLost) return toast("ממתינים לחידוש הקשר עם הרובוט");
+  if (connectionLost) return toast(T("toast.waiting"));
   if (!state || (roomIds && !roomIds.length)) return;
   const s = state.status;
   sheet.routine = routine;
@@ -318,17 +297,17 @@ function openSheet(roomIds, routine = null) {
   $("advanced").open = Boolean(roomIds && !routine);
   sheet.rooms = roomIds;
   sheet.mode = ["vacuum", "vac_and_mop", "mop"].includes(s.mode) ? s.mode : "vac_and_mop";
-  sheet.fan = FAN_HE[s.fan] ? s.fan : "max";
+  sheet.fan = FANS.includes(s.fan) ? s.fan : "max";
   sheet.water = waterLevelOf(s);
-  sheet.route = ROUTE_HE[s.route] ? s.route : "standard";
+  sheet.route = ROUTES.includes(s.route) ? s.route : "standard";
   sheet.repeat = 1;
   sheet.ordered = false;
   sheet.order = [];
   const names = sheet.rooms ? state.rooms.filter((r) => sheet.rooms.includes(r.id)).map((r) => r.name) : [];
-  $("sheetTitle").textContent = sheet.rooms ? `לנקות את ${joinHe(names)}` : "לנקות את כל הבית";
-  $("sheetSub").textContent = sheet.rooms ? (names.length > 1 ? `${names.length} חדרים` : "חדר אחד") : "כל החדרים במפה";
+  $("sheetTitle").textContent = sheet.rooms ? T("sheet.cleanRooms", { rooms: joinRooms(names) }) : T("sheet.cleanHome");
+  $("sheetSub").textContent = sheet.rooms ? (names.length > 1 ? T("sheet.nRooms", { n: names.length }) : T("sheet.oneRoom")) : T("sheet.allRooms");
   if (routine) {
-    $("sheetTitle").textContent = routine.id ? "עריכת רוטינה" : "יצירת רוטינה";
+    $("sheetTitle").textContent = T(routine.id ? "sheet.editRoutine" : "sheet.newRoutine");
     $("sheetSub").textContent = "";
     $("routineName").value = routine.name || "";
     $("routineRooms").innerHTML = state.rooms.map(room =>
@@ -363,12 +342,12 @@ function renderSheet() {
       opts.map((o) => `<button data-val="${o}" class="${String(o) === String(sheet[key]) ? "on" : ""}">${labels[o]}</button>`).join("");
   };
   document.querySelectorAll('[data-sheet="mode"] button').forEach((b) => b.classList.toggle("on", b.dataset.val === m));
-  $("modeDesc").textContent = MODE_DESC[m];
-  seg("fan", fanOpts, FAN_HE);
-  seg("repeat", [1, 2], { 1: "פעם אחת", 2: "פעמיים" });
-  seg("route", ["fast", "standard", "deep_plus"], ROUTE_HE);
-  $("fanName").textContent = FAN_HE[sheet.fan];
-  $("routeName").textContent = ROUTE_HE[sheet.route];
+  $("modeDesc").textContent = T(`desc.${m}`);
+  seg("fan", fanOpts, Object.fromEntries(FANS.map(f => [f, fanName(f)])));
+  seg("repeat", [1, 2], { 1: T("sheet.once"), 2: T("sheet.twice") });
+  seg("route", ROUTES, Object.fromEntries(ROUTES.map(r => [r, routeName(r)])));
+  $("fanName").textContent = fanName(sheet.fan);
+  $("routeName").textContent = routeName(sheet.route);
   $("waterRange").value = sheet.water;
   $("waterName").textContent = `${waterName(sheet.water)} (${sheet.water})`;
   $("waterWarn").classList.toggle("hidden", sheet.water < 25);
@@ -376,7 +355,7 @@ function renderSheet() {
   $("sheetWater").classList.toggle("hidden", m === "vacuum");
   $("sheetRepeat").classList.toggle("hidden", m === "vac_then_mop");
   renderOrder();
-  $("sheetGo").textContent = sheet.routine ? "שמירת הרוטינה" : { vacuum: "להתחיל שאיבה", mop: "להתחיל שטיפה", vac_and_mop: "להתחיל שאיבה ושטיפה", vac_then_mop: "להתחיל בשאיבה" }[m];
+  $("sheetGo").textContent = T(sheet.routine ? "sheet.saveRoutine" : `go.${m}`);
 }
 $("waterRange").addEventListener("input", (e) => {
   sheet.water = Number(e.target.value);
@@ -388,15 +367,15 @@ function renderRoutines() {
   const rooms = new Map(state.rooms.map(room => [room.id, room.name]));
   const routines = state.routines || [];
   $("routineList").innerHTML = routines.length ? routines.map(routine => {
-    const names = routine.rooms.map(id => rooms.get(id) || "חדר חסר במפה");
-    const mode = MODE_HE[routine.mode] || "שאיבה ואחר כך שטיפה";
+    const names = routine.rooms.map(id => rooms.get(id) || T("routines.missingRoom"));
+    const mode = T(`mode.${routine.mode}`);
     const missing = routine.rooms.some(id => !rooms.has(id));
     return `<article class="routine-card"><h4>${esc(routine.name)}</h4>
       <p>${esc(names.join(" · "))} · ${mode}</p>
-      <div><button class="btn2 primary" data-routine="run" data-id="${routine.id}" ${missing ? "disabled" : ""}>הפעלה</button>
-      <button class="btn2" data-routine="edit" data-id="${routine.id}">עריכה</button>
-      <button class="link" data-routine="delete" data-id="${routine.id}">מחיקה</button></div></article>`;
-  }).join("") : '<p class="routine-empty">כאן אפשר לשמור חדרים והגדרות ניקוי ולהפעיל אותם יחד מתי שתרצו.</p>';
+      <div><button class="btn2 primary" data-routine="run" data-id="${routine.id}" ${missing ? "disabled" : ""}>${T("routines.run")}</button>
+      <button class="btn2" data-routine="edit" data-id="${routine.id}">${T("routines.edit")}</button>
+      <button class="link" data-routine="delete" data-id="${routine.id}">${T("routines.delete")}</button></div></article>`;
+  }).join("") : `<p class="routine-empty">${T("routines.empty")}</p>`;
 }
 
 $("newRoutine").onclick = () => openSheet(null, {});
@@ -409,11 +388,11 @@ $("routineList").onclick = event => {
   const version = `?revision=${routine.revision}`;
   if (button.dataset.routine === "edit") return openSheet(null, routine);
   if (button.dataset.routine === "delete") {
-    if (confirm(`למחוק את הרוטינה ״${routine.name}״ משני המכשירים?`))
-      run("הרוטינה נמחקה", () => api(url + version, { method: "DELETE" }));
+    if (confirm(T("routines.confirmDelete", { name: routine.name })))
+      run(T("routines.deleted"), () => api(url + version, { method: "DELETE" }));
     return;
   }
-  run(`הרוטינה ״${routine.name}״ הופעלה`, () => api(url + "/run" + version, { method: "POST" }));
+  run(T("routines.started", { name: routine.name }), () => api(url + "/run" + version, { method: "POST" }));
 };
 
 function renderAlerts() {
@@ -422,7 +401,7 @@ function renderAlerts() {
   $("alerts").innerHTML = alerts.map((m) => `
     <a class="alert" href="#maint">
       <span class="mark ${m.level}">!</span>
-      <div><b>${esc(m.action)}</b><span>${m.level === "overdue" ? "עבר הזמן" : whenText(m.days_left)}</span></div>
+      <div><b>${esc(m.action)}</b><span>${m.level === "overdue" ? T("care.overdue") : whenText(m.days_left)}</span></div>
     </a>`).join("");
   const badge = $("maintBadge");
   badge.textContent = alerts.length;
@@ -431,7 +410,7 @@ function renderAlerts() {
 
 function renderRooms() {
   for (const id of selected) if (!state.rooms.some(r => r.id === id)) selected.delete(id);
-  const rooms = [...state.rooms].sort((a, b) => a.name.localeCompare(b.name, "he") || a.id - b.id);
+  const rooms = [...state.rooms].sort((a, b) => a.name.localeCompare(b.name, LANG) || a.id - b.id);
   $("roomList").innerHTML = rooms.map((r) => {
     const last = agoShort(r.last_cleaned);
     return `
@@ -439,9 +418,9 @@ function renderRooms() {
       <button class="room-choice" data-room="${r.id}" aria-pressed="${selected.has(r.id)}">
         <span class="tick" aria-hidden="true"><svg><use href="#i-check"/></svg></span>
         <span class="room-main"><span class="room-name">${esc(r.name)}</span>
-          <span class="room-meta">${last ? `ניקוי אחרון · ${last}` : "טרם תועד ניקוי"}</span></span>
+          <span class="room-meta">${last ? T("rooms.last", { when: last }) : T("rooms.never")}</span></span>
       </button>
-      <button class="icon-btn" data-rename="${r.id}" aria-label="שינוי שם החדר ${esc(r.name)}"><svg><use href="#i-edit"/></svg></button>
+      <button class="icon-btn" data-rename="${r.id}" aria-label="${esc(T("rooms.rename", { room: r.name }))}"><svg><use href="#i-edit"/></svg></button>
     </li>`;
   }).join("");
   renderMapLayer();
@@ -449,8 +428,8 @@ function renderRooms() {
   $("btnClearSel").hidden = n === 0;
   $("selCta").classList.toggle("hidden", n === 0);
   $("btnCleanSel").textContent = n === 1
-    ? `נקה את ${def(state.rooms.find((r) => selected.has(r.id)).name)}`
-    : `נקה ${n} חדרים`;
+    ? T("rooms.cleanOne", { room: theRoom(state.rooms.find((r) => selected.has(r.id)).name) })
+    : T("rooms.cleanN", { n });
 }
 
 function renderMapLayer() {
@@ -468,8 +447,8 @@ function renderMapLayer() {
   }).join("");
   const bot = mapMeta.robot, dock = mapMeta.charger;
   const docked = inBounds(bot) && inBounds(dock) && Math.hypot(bot.x - dock.x, bot.y - dock.y) < mapMeta.width * 0.035;
-  if (inBounds(dock) && !docked) html += `<span class="dock-pin" role="img" aria-label="תחנת העגינה" style="${pos(dock)}">⌂</span>`;
-  if (inBounds(bot)) html += `<span class="robot-pin" role="img" aria-label="${docked ? "הרובוט בתחנה" : "מיקום הרובוט"}" style="${pos(bot)}"></span>`;
+  if (inBounds(dock) && !docked) html += `<span class="dock-pin" role="img" aria-label="${T("map.dock")}" style="${pos(dock)}">⌂</span>`;
+  if (inBounds(bot)) html += `<span class="robot-pin" role="img" aria-label="${T(docked ? "map.robotDocked" : "map.robot")}" style="${pos(bot)}"></span>`;
   if (layer.innerHTML !== html) layer.innerHTML = html;
 }
 
@@ -482,10 +461,10 @@ function gauge(pct, level) {
 }
 
 function renderMaint() {
-  const unitHe = { hours: "שעות", washes: "שטיפות", times: "ריקונים" };
   $("maintList").innerHTML = state.maintenance.map((m) => {
-    const when = m.level === "overdue" ? "עבר הזמן" : (m.days_left != null ? whenText(m.days_left) : "");
-    const sub = m.left <= 0 ? `חרג ב-${Math.abs(m.left)} ${unitHe[m.unit]}` : `נשארו ${m.left} מתוך ${m.total} ${unitHe[m.unit]}`;
+    const unit = T(`unit.${m.unit}`);
+    const when = m.level === "overdue" ? T("care.overdue") : (m.days_left != null ? whenText(m.days_left) : "");
+    const sub = m.left <= 0 ? T("care.over", { n: Math.abs(m.left), unit }) : T("care.left", { left: m.left, total: m.total, unit });
     return `
     <li class="mi">
       ${gauge(m.percent, m.level)}
@@ -494,36 +473,35 @@ function renderMaint() {
         <div class="mi-when ${m.level}">${when}</div>
         <div class="mi-sub">${sub}</div>
       </div>
-      ${m.resettable ? `<button class="done-btn" data-reset="${m.key}">טופל</button>` : ""}
+      ${m.resettable ? `<button class="done-btn" data-reset="${m.key}">${T("care.done")}</button>` : ""}
     </li>`;
   }).join("");
 
   const dock = state.dock || {};
-  const bagStates = { okay: "תקינה", full: "השקית מלאה", not_installed: "יש לבדוק שהשקית מותקנת" };
-  const bagText = bagStates[dock.dust_bag] || "מצב השקית אינו ידוע";
-  let count = "טרם התקבל מונה ריקונים";
-  if (dock.empties_since_change != null) count = `${dock.empties_since_change} ריקונים מאז ההחלפה שתועדה`;
-  else if (dock.empties != null) count = `${dock.empties} ריקונים במונה התחנה`;
-  $("dockRow").innerHTML = `<div class="mi-main"><div class="mi-title">שקית האבק בתחנה</div>
+  const bagText = ["okay", "full", "not_installed"].includes(dock.dust_bag) ? T(`bag.${dock.dust_bag}`) : T("bag.unknown");
+  let count = T("bag.noCount");
+  if (dock.empties_since_change != null) count = T("bag.since", { n: dock.empties_since_change });
+  else if (dock.empties != null) count = T("bag.counter", { n: dock.empties });
+  $("dockRow").innerHTML = `<div class="mi-main"><div class="mi-title">${T("bag.title")}</div>
     <div class="mi-when">${bagText}</div><div class="mi-sub">${count}</div></div>
-    <button class="done-btn" data-bag-change>החלפנו שקית</button>`;
+    <button class="done-btn" data-bag-change>${T("bag.changed")}</button>`;
   const events = state.maintenance_history || [];
   const labels = Object.fromEntries(state.maintenance.map(item => [item.key, item.label]));
-  const dateFormat = new Intl.DateTimeFormat("he-IL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const dateFormat = new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   $("journal").innerHTML = events.length ? events.map(event =>
-    `<li><b>${event.part === "dust_bag" ? "החלפת שקית אבק" : esc(labels[event.part] || "טיפול בחלק")}</b>
+    `<li><b>${event.part === "dust_bag" ? T("journal.bag") : esc(labels[event.part] || T("journal.part"))}</b>
     <time>${dateFormat.format(event.ts * 1000)}</time></li>`).join("")
-    : "<li>כשתסמנו טיפול או החלפת שקית, התאריך יופיע כאן בשני הטלפונים.</li>";
+    : `<li>${T("journal.empty")}</li>`;
 
   const u = state.usage;
   $("rateHint").textContent = u.cleans
-    ? `התחזית מבוססת על ${u.cleans} ניקויים ב-${Math.round(u.days)} הימים האחרונים, בממוצע ${Math.round(u.hours * 60)} דקות ביום.`
-    : "התחזית תופיע אחרי שייאספו כמה ניקויים.";
+    ? T("rate.based", { n: u.cleans, days: Math.round(u.days), min: Math.round(u.hours * 60) })
+    : T("rate.none");
   $("stats").innerHTML = `
-    <div class="stat"><b>${u.total_cleans ?? "–"}</b><span>ניקויים</span></div>
-    <div class="stat"><b>${u.total_hours ?? "–"}</b><span>שעות עבודה</span></div>
-    <div class="stat"><b>${u.total_area ? Math.round(u.total_area).toLocaleString("he-IL") : "–"}</b><span>מ״ר שנוקו</span></div>
-    <div class="stat"><b>${u.cleans ? (u.cleans / Math.max(u.days, 1) * 7).toFixed(1) : "–"}</b><span>ניקויים בשבוע</span></div>`;
+    <div class="stat"><b>${u.total_cleans ?? "–"}</b><span>${T("stats.cleans")}</span></div>
+    <div class="stat"><b>${u.total_hours ?? "–"}</b><span>${T("stats.hours")}</span></div>
+    <div class="stat"><b>${u.total_area ? Math.round(u.total_area).toLocaleString(LOCALE) : "–"}</b><span>${T("stats.area")}</span></div>
+    <div class="stat"><b>${u.cleans ? (u.cleans / Math.max(u.days, 1) * 7).toFixed(1) : "–"}</b><span>${T("stats.week")}</span></div>`;
 }
 
 // ---------------------------------------------------------------- data
@@ -538,18 +516,23 @@ async function loadState(force = false) {
     if (sequence !== readSequence) return;
     state = snapshot;
     loadState.fails = 0;
+    // A phone that never picked a language starts in the household's language.
+    if (!LANG_CHOSEN && snapshot.lang && snapshot.lang !== LANG) {
+      try { localStorage.setItem("rubi.lang", snapshot.lang); } catch {}
+      return location.reload();
+    }
     render();
   } catch (e) {
     if (sequence !== readSequence) return;
     loadState.fails = (loadState.fails || 0) + 1;
     connectionLost = true;
     if (!state) {
-      $("headline").textContent = loadState.fails > 6 ? "לא מצליח להתחבר ל-Rubi" : "מתחבר ל-Rubi…";
-      $("subline").textContent = loadState.fails > 6 ? e.message : "זה יכול לקחת עד דקה";
+      $("headline").textContent = T(loadState.fails > 6 ? "home.cantConnect" : "home.connecting");
+      $("subline").textContent = loadState.fails > 6 ? e.message : T("home.mayTake");
     } else {
       $("conn").className = "conn bad";
-      $("connectionText").textContent = "מנותק";
-      $("banner").textContent = "אין קשר עם השרת. מוצגים הנתונים מהחיבור האחרון.";
+      $("connectionText").textContent = T("conn.offline");
+      $("banner").textContent = T("banner.server");
       $("banner").classList.remove("hidden");
     }
   } finally {
@@ -573,13 +556,13 @@ async function loadMap() {
     mapMeta = next;
     $("mapViewport").hidden = false;
     $("mapZoom").disabled = false;
-    $("mapMessage").textContent = next.stale ? "מוצגת מפה שמורה. לבחירת חדרים השתמשו ברשימה למטה." : "";
+    $("mapMessage").textContent = next.stale ? T("map.saved") : "";
     $("mapMessage").hidden = !next.stale;
     renderMapLayer();
   } catch {
     if (mapMeta) mapMeta.stale = true;
     renderMapLayer();
-    $("mapMessage").textContent = floorPlan ? "מוצגת מפה שמורה. לבחירת חדרים השתמשו ברשימה למטה." : "המפה אינה זמינה כרגע. אפשר לבחור חדרים מהרשימה.";
+    $("mapMessage").textContent = T(floorPlan ? "map.saved" : "map.unavailable");
     $("mapMessage").hidden = false;
   }
   finally { loadingMap = false; }
@@ -588,7 +571,7 @@ async function loadMap() {
 $("mapZoom").onclick = () => {
   const viewport = $("mapViewport");
   const zoomed = viewport.classList.toggle("zoomed");
-  $("mapZoom").textContent = zoomed ? "הצגת כל המפה" : "הגדלה";
+  $("mapZoom").textContent = T(zoomed ? "rooms.fit" : "rooms.zoom");
   $("mapZoom").setAttribute("aria-pressed", String(zoomed));
   viewport.scrollTo(zoomed ? (viewport.scrollWidth - viewport.clientWidth) / 2 : 0,
                     zoomed ? (viewport.scrollHeight - viewport.clientHeight) / 2 : 0);
@@ -607,7 +590,7 @@ $("mapCanvas").onclick = event => {
 // ---------------------------------------------------------------- actions
 let actionPending = false;
 async function run(label, fn) {
-  if (connectionLost) return toast("ממתינים לחידוש הקשר עם הרובוט");
+  if (connectionLost) return toast(T("toast.waiting"));
   if (actionPending) return;
   actionPending = true;
   try {
@@ -615,18 +598,17 @@ async function run(label, fn) {
     toast(label);
     await loadState(true);
   } catch (e) {
-    toast(`לא הצליח: ${e.message}`, 4000);
+    toast(T("toast.failed", { msg: e.message }), 4000);
   } finally {
     actionPending = false;
   }
 }
-const CMD_TOAST = { start: "ממשיך לנקות", pause: "הושהה", home: "חוזר לתחנה", locate: "Rubi מצפצף", stop: "נעצר", cancel: "הניקוי בוטל, חוזר לתחנה" };
-const cmd = (c) => run(CMD_TOAST[c], () => api(`/api/cmd/${c}`, { method: "POST" }));
+const cmd = (c) => run(T(`cmd.${c}`), () => api(`/api/cmd/${c}`, { method: "POST" }));
 
 $("cta").onclick = () => {
   const a = $("cta").dataset.action;
   if (a === "rooms") { location.hash = "rooms"; return; }
-  if (a === "resolve") return run("סומן כטופל", () => api("/api/resolve", { method: "POST" }));
+  if (a === "resolve") return run(T("cmd.resolved"), () => api("/api/resolve", { method: "POST" }));
   cmd(a);
 };
 
@@ -645,22 +627,22 @@ document.addEventListener("click", (ev) => {
     return cmd(tool.dataset.cmd);
   }
   if (ev.target.closest("[data-bag-change]")) {
-    if (confirm("לתעד שהחלפתם עכשיו את שקית האבק?")) {
-      return run("ההחלפה נשמרה ביומן", () => api("/api/maintenance/dust-bag/replacement", { method: "POST" }));
+    if (confirm(T("bag.confirm"))) {
+      return run(T("bag.saved"), () => api("/api/maintenance/dust-bag/replacement", { method: "POST" }));
     }
     return;
   }
   const reset = ev.target.closest("[data-reset]");
   if (reset) {
     const m = state.maintenance.find((x) => x.key === reset.dataset.reset);
-    if (!confirm(`לסמן ש"${m.label}" טופל? המונה יתאפס.`)) return;
-    return run("סומן כטופל", () => api(`/api/maintenance/${m.key}/reset`, { method: "POST" }));
+    if (!confirm(T("reset.confirm", { part: m.label }))) return;
+    return run(T("toast.markedDone"), () => api(`/api/maintenance/${m.key}/reset`, { method: "POST" }));
   }
   const ren = ev.target.closest("[data-rename]");
   if (ren) {
     const r = state.rooms.find((x) => x.id === Number(ren.dataset.rename));
-    const name = prompt("שם החדר:", r.name);
-    if (name && name.trim()) run("השם נשמר", () => api(`/api/rooms/${r.id}`, { method: "PUT", body: { name } }));
+    const name = prompt(T("rooms.renamePrompt"), r.name);
+    if (name && name.trim()) run(T("rooms.renamed"), () => api(`/api/rooms/${r.id}`, { method: "PUT", body: { name } }));
     return;
   }
   const room = ev.target.closest("[data-room]");
@@ -684,15 +666,15 @@ $("sheetGo").onclick = () => {
     const routine = sheet.routine;
     body.rooms = body.ordered ? body.rooms : orderSource();
     body.name = $("routineName").value.trim();
-    if (!body.name) { $("routineName").focus(); return toast("תנו לרוטינה שם"); }
-    if (!body.rooms.length) return toast("בחרו לפחות חדר אחד");
+    if (!body.name) { $("routineName").focus(); return toast(T("toast.nameRoutine")); }
+    if (!body.rooms.length) return toast(T("toast.pickRoom"));
     const url = routine.id ? `/api/routines/${routine.id}?revision=${routine.revision}` : "/api/routines";
-    return run("הרוטינה נשמרה", async () => {
+    return run(T("toast.routineSaved"), async () => {
       await api(url, { method: routine.id ? "PUT" : "POST", body });
       closeSheet();
     });
   }
-  const label = sheet.mode === "mop" ? "יוצא לשטוף" : "יוצא לנקות";
+  const label = T(sheet.mode === "mop" ? "toast.mopping" : "toast.cleaning");
   closeSheet();
   run(label, async () => {
     await api("/api/clean", { method: "POST", body });
@@ -709,10 +691,10 @@ async function loadNotify() {
   } catch {}
 }
 $("btnCopyTopic").onclick = async () => {
-  try { await navigator.clipboard.writeText($("topic").textContent); toast("הועתק"); }
-  catch { toast("סמנו את הטקסט והעתיקו ידנית"); }
+  try { await navigator.clipboard.writeText($("topic").textContent); toast(T("notify.copied")); }
+  catch { toast(T("notify.copyManual")); }
 };
-$("btnTestNotify").onclick = () => run("נשלחה התראת ניסיון", () => api("/api/notify/test", { method: "POST" }));
+$("btnTestNotify").onclick = () => run(T("notify.sent"), () => api("/api/notify/test", { method: "POST" }));
 
 // ---------------------------------------------------------------- tabs
 function showTab(name) {
@@ -727,6 +709,10 @@ function showTab(name) {
   window.scrollTo(0, 0);
 }
 window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
+// ---------------------------------------------------------------- language
+$("langBtn").lang = LANG === "he" ? "en" : "he";
+$("langBtn").onclick = switchLanguage;
+
 // ---------------------------------------------------------------- polling
 loadState();
 showTab(location.hash.slice(1));

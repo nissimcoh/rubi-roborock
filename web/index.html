@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="he" dir="rtl">
+<html lang="en" dir="ltr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -10,7 +10,7 @@
   <link rel="icon" href="/icon-192.png">
   <link rel="apple-touch-icon" href="/icon-180.png">
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="stylesheet" href="/style.css?v=13">
+  <link rel="stylesheet" href="/style.css?v=14">
   <title>Rubi</title>
 </head>
 <body class="loading">
@@ -29,7 +29,8 @@
 
   <header class="top">
     <h1 id="robotName">Rubi</h1>
-    <span class="connection"><span class="conn" id="conn"></span><span id="connectionText">מתחבר</span></span>
+    <span class="connection"><span class="conn" id="conn"></span><span id="connectionText" data-i18n="conn.connecting">Connecting</span></span>
+    <button class="lang-btn" id="langBtn" data-i18n="lang.switch" data-i18n-aria="lang.switchLabel" lang="he">עברית</button>
   </header>
 
   <div id="banner" class="banner hidden" role="alert"></div>
@@ -96,14 +97,14 @@
       </div>
 
       <div class="status-copy">
-        <h2 class="headline" id="headline">מתחבר ל-Rubi…</h2>
+        <h2 class="headline" id="headline" data-i18n="home.connecting">Connecting to Rubi…</h2>
         <p class="subline" id="subline"></p>
         <dl class="facts" id="facts"></dl>
       </div>
 
       </div>
       <div class="controls needs-data">
-        <button class="cta" id="cta">בחירת חדרים לניקוי</button>
+        <button class="cta" id="cta" data-i18n="cta.rooms">Choose rooms to clean</button>
         <div class="tools" id="tools"></div>
       </div>
 
@@ -113,7 +114,7 @@
       </section>
 
       <section class="block needs-data" id="alertsBlock">
-        <h3>לטפל בקרוב</h3>
+        <h3 data-i18n="home.soon">Coming up</h3>
         <div id="alerts"></div>
       </section>
     </section>
@@ -121,30 +122,30 @@
     <!-- ================= ROOMS ================= -->
     <section class="tab" id="tab-rooms">
       <div class="map-wrap" id="mapWrap">
-        <div class="map-head"><h3>מפת הבית</h3><button id="openCamera" class="link">מצלמה</button><button id="mapZoom" class="link" aria-pressed="false" disabled>הגדלה</button></div>
-        <p id="mapMessage" class="hint" role="status">טוען את המפה…</p>
+        <div class="map-head"><h3 data-i18n="rooms.map">Home map</h3><button id="openCamera" class="link" data-i18n="rooms.camera">Camera</button><button id="mapZoom" class="link" aria-pressed="false" disabled data-i18n="rooms.zoom">Zoom</button></div>
+        <p id="mapMessage" class="hint" role="status" data-i18n="rooms.loadingMap">Loading the map…</p>
         <div id="mapViewport" class="map-viewport" hidden>
           <div id="mapScene" class="map-scene">
-            <canvas id="mapCanvas" aria-label="מפת הבית"></canvas>
+            <canvas id="mapCanvas" data-i18n-aria="rooms.map" aria-label="Home map"></canvas>
             <div id="mapLayer"></div>
           </div>
         </div>
       </div>
-      <p class="hint needs-data">געו בחדר כדי לבחור אותו לניקוי</p>
+      <p class="hint needs-data" data-i18n="rooms.tapHint">Tap a room to select it for cleaning</p>
 
       <section class="block needs-data">
-        <div class="block-head"><h3>חדרים</h3><button class="link" id="btnClearSel">ביטול בחירה</button></div>
+        <div class="block-head"><h3 data-i18n="rooms.title">Rooms</h3><button class="link" id="btnClearSel" data-i18n="rooms.clear">Clear selection</button></div>
         <ul class="rooms" id="roomList"></ul>
       </section>
 
       <div class="sticky-cta hidden" id="selCta">
-        <button class="cta" id="btnCleanSel">נקה חדרים נבחרים</button>
+        <button class="cta" id="btnCleanSel" data-i18n="rooms.cleanSel">Clean selected rooms</button>
       </div>
     </section>
 
     <section class="tab hidden" id="tab-routines">
       <section class="block needs-data">
-        <div class="block-head"><h3>הרוטינות שלנו</h3><button class="link" id="newRoutine">יצירת רוטינה</button></div>
+        <div class="block-head"><h3 data-i18n="routines.title">Our routines</h3><button class="link" id="newRoutine" data-i18n="routines.new">New routine</button></div>
         <div id="routineList"></div>
       </section>
     </section>
@@ -152,140 +153,141 @@
     <!-- ================= MAINTENANCE ================= -->
     <section class="tab hidden" id="tab-maint">
       <section class="block needs-data">
-        <h3>מצב החלקים</h3>
+        <h3 data-i18n="care.parts">Parts</h3>
         <ul class="maint" id="maintList"></ul>
         <div class="mi" id="dockRow"></div>
         <p class="hint" id="rateHint"></p>
       </section>
       <section class="block needs-data">
-        <h3>יומן תחזוקה</h3>
+        <h3 data-i18n="journal.title">Care log</h3>
         <ul class="journal" id="journal"></ul>
       </section>
       <section class="block needs-data">
-        <h3>עד היום</h3>
+        <h3 data-i18n="stats.title">So far</h3>
         <div class="stats" id="stats"></div>
       </section>
       <section class="block needs-data" id="notifyBlock">
-        <h3>התראות לטלפון</h3>
+        <h3 data-i18n="notify.title">Phone notifications</h3>
         <div class="notify">
-          <p>תקבלו הודעה כש-Rubi נתקע, כשצריך למלא מים או לטפל בחלק, וכשהוא מסיים לנקות.</p>
+          <p data-i18n="notify.intro"></p>
           <ol>
-            <li>מתקינים באייפון את האפליקציה <b>ntfy</b> מה-App Store (חינם).</li>
-            <li>לוחצים + ומוסיפים את הנושא הזה:</li>
+            <li data-i18n-html="notify.step1"></li>
+            <li data-i18n="notify.step2"></li>
           </ol>
           <span class="topic" id="topic">…</span>
           <div class="row">
-            <button class="btn2" id="btnCopyTopic">העתק</button>
-            <button class="btn2 primary" id="btnTestNotify">שלח התראת ניסיון</button>
+            <button class="btn2" id="btnCopyTopic" data-i18n="notify.copy">Copy</button>
+            <button class="btn2 primary" id="btnTestNotify" data-i18n="notify.test">Send a test notification</button>
           </div>
         </div>
       </section>
     </section>
   </main>
 
-  <nav class="tabs" aria-label="ניווט">
-    <a href="#home" data-tab="home"><svg><use href="#i-home"/></svg>בית</a>
-    <a href="#rooms" data-tab="rooms" class="active"><svg><use href="#i-rooms"/></svg>חדרים</a>
-    <a href="#routines" data-tab="routines"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m7 4 12 8-12 8z" stroke-linejoin="round"/></svg>רוטינות</a>
-    <a href="#maint" data-tab="maint"><svg><use href="#i-wrench"/></svg>תחזוקה<span class="badge hidden" id="maintBadge"></span></a>
+  <nav class="tabs" data-i18n-aria="nav.label" aria-label="Navigation">
+    <a href="#home" data-tab="home"><svg><use href="#i-home"/></svg><span data-i18n="nav.home">Home</span></a>
+    <a href="#rooms" data-tab="rooms" class="active"><svg><use href="#i-rooms"/></svg><span data-i18n="nav.rooms">Rooms</span></a>
+    <a href="#routines" data-tab="routines"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m7 4 12 8-12 8z" stroke-linejoin="round"/></svg><span data-i18n="nav.routines">Routines</span></a>
+    <a href="#maint" data-tab="maint"><svg><use href="#i-wrench"/></svg><span data-i18n="nav.maint">Care</span><span class="badge hidden" id="maintBadge"></span></a>
   </nav>
 
   <!-- "how to clean" sheet, opened before every job -->
   <div class="sheet-backdrop hidden" id="sheetBackdrop"></div>
   <div class="sheet hidden" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
     <div class="sheet-grip"></div>
-    <h2 id="sheetTitle" tabindex="-1">לנקות</h2>
+    <h2 id="sheetTitle" tabindex="-1" data-i18n="sheet.clean">Clean</h2>
     <p class="sheet-sub" id="sheetSub"></p>
     <div id="routineFields" hidden>
-      <label for="routineName">שם הרוטינה</label>
-      <input id="routineName" maxlength="60" placeholder="למשל אחרי הארוחה" autocomplete="off">
-      <fieldset><legend>אילו חדרים לנקות?</legend><div id="routineRooms"></div></fieldset>
+      <label for="routineName" data-i18n="sheet.routineName">Routine name</label>
+      <input id="routineName" maxlength="60" data-i18n-ph="sheet.routinePh" autocomplete="off">
+      <fieldset><legend data-i18n="sheet.whichRooms">Which rooms?</legend><div id="routineRooms"></div></fieldset>
     </div>
     <div class="pref">
       <div class="seg" data-sheet="mode">
-        <button data-val="vac_then_mop">קודם שאיבה</button>
-        <button data-val="vac_and_mop">ביחד</button>
-        <button data-val="mop">רק שטיפה</button>
-        <button data-val="vacuum">רק שאיבה</button>
+        <button data-val="vac_then_mop" data-i18n="modeBtn.vac_then_mop"></button>
+        <button data-val="vac_and_mop" data-i18n="modeBtn.vac_and_mop"></button>
+        <button data-val="mop" data-i18n="modeBtn.mop"></button>
+        <button data-val="vacuum" data-i18n="modeBtn.vacuum"></button>
       </div>
       <p class="mode-desc" id="modeDesc"></p>
     </div>
-    <details id="advanced"><summary>אפשרויות ניקוי מתקדמות</summary>
+    <details id="advanced"><summary data-i18n="sheet.advanced">Advanced cleaning options</summary>
     <div class="pref" id="sheetFan">
-      <div class="pref-label">עוצמת שאיבה <b id="fanName"></b></div>
+      <div class="pref-label"><span data-i18n="sheet.fan">Suction</span> <b id="fanName"></b></div>
       <div class="seg small" data-sheet="fan"></div>
     </div>
     <div class="pref" id="sheetWater">
-      <div class="pref-label">כמות מים <b id="waterName"></b></div>
+      <div class="pref-label"><span data-i18n="sheet.water">Water</span> <b id="waterName"></b></div>
       <div class="slider-row">
         <span class="drop small" aria-hidden="true"></span>
-        <input type="range" min="1" max="30" step="1" id="waterRange" aria-label="כמות מים">
+        <input type="range" min="1" max="30" step="1" id="waterRange" data-i18n-aria="sheet.water">
         <span class="drop" aria-hidden="true"></span>
       </div>
-      <p class="warn hidden" id="waterWarn">הרבה מים יכולים להשאיר סימנים ולגרום לו להחליק</p>
+      <p class="warn hidden" id="waterWarn" data-i18n="sheet.waterWarn"></p>
     </div>
     <div class="pref" id="sheetRepeat">
-      <div class="pref-label">כמה פעמים לעבור</div>
+      <div class="pref-label" data-i18n="sheet.repeat">Passes</div>
       <div class="seg small" data-sheet="repeat"></div>
     </div>
     <div class="pref" id="sheetRoute">
-      <div class="pref-label">מסלול <b id="routeName"></b></div>
+      <div class="pref-label"><span data-i18n="sheet.route">Route</span> <b id="routeName"></b></div>
       <div class="seg small" data-sheet="route"></div>
     </div>
     <div class="pref" id="sheetOrder">
-      <label class="switch-row"><input type="checkbox" id="orderOn" role="switch"> חשוב לי הסדר</label>
+      <label class="switch-row"><input type="checkbox" id="orderOn" role="switch"> <span data-i18n="sheet.order">Clean in my order</span></label>
       <div id="orderBox" hidden>
-        <p class="hint start">געו בחדרים לפי הסדר שבו Rubi ינקה אותם. חדר בלי מספר ינוקה בסוף.</p>
+        <p class="hint start" data-i18n="sheet.orderHint"></p>
         <div class="order-list" id="orderList"></div>
-        <button type="button" class="link" id="orderReset">מספור מחדש</button>
+        <button type="button" class="link" id="orderReset" data-i18n="sheet.orderReset">Start over</button>
       </div>
     </div>
     </details>
-    <button class="cta" id="sheetGo">התחל</button>
-    <button class="link sheet-cancel" id="sheetCancel">ביטול</button>
+    <button class="cta" id="sheetGo" data-i18n="sheet.start">Start</button>
+    <button class="link sheet-cancel" id="sheetCancel" data-i18n="sheet.cancel">Cancel</button>
   </div>
 
   <dialog id="cameraDialog" aria-labelledby="cameraTitle">
-    <div class="camera-head"><h2 id="cameraTitle">המצלמה של רובי</h2><button id="closeCamera" class="link" autofocus>סגירה</button></div>
+    <div class="camera-head"><h2 id="cameraTitle" data-i18n="cam.title">Rubi's camera</h2><button id="closeCamera" class="link" autofocus data-i18n="cam.close">Close</button></div>
     <form id="cameraForm">
       <div id="patternBox">
-        <p class="hint">ציירו את תבנית הצפייה שהגדרתם באפליקציית Roborock</p>
-        <svg id="patternSvg" class="pattern-pad" viewBox="0 0 300 300" role="img" aria-label="ציור תבנית">
+        <p class="hint" data-i18n="cam.drawHint"></p>
+        <svg id="patternSvg" class="pattern-pad" viewBox="0 0 300 300" role="img" data-i18n-aria="cam.patternLabel">
           <polyline id="patternLine" points=""/><line id="patternTail"/>
         </svg>
       </div>
       <div id="pinFields" hidden>
-        <label for="cameraPin">קוד הצפייה של Roborock</label>
+        <label for="cameraPin" data-i18n="cam.pinLabel">Roborock viewing code</label>
         <input id="cameraPin" type="password" inputmode="numeric" pattern="[0-9]+" maxlength="32" autocomplete="off">
-        <button class="cta">פתיחת שידור</button>
+        <button class="cta" data-i18n="cam.open">Open live view</button>
       </div>
-      <button type="button" class="link use-pin" id="usePin">יש לי קוד מספרי</button>
+      <button type="button" class="link use-pin" id="usePin" data-i18n="cam.usePin">I have a number code</button>
     </form>
     <p id="cameraStatus" role="status"></p>
     <div id="liveView" class="live" hidden>
       <video id="cameraVideo" autoplay muted playsinline></video>
       <div class="live-bar">
-        <span class="live-badge" id="liveBadge">שידור חי</span>
-        <button class="live-icon" id="liveFull" aria-label="מסך מלא">⤢</button>
-        <button class="live-icon" id="liveClose" aria-label="סגירה">✕</button>
+        <span class="live-badge" id="liveBadge" data-i18n="cam.live">Live</span>
+        <button class="live-icon" id="liveFull" data-i18n-aria="cam.full">⤢</button>
+        <button class="live-icon" id="liveClose" data-i18n-aria="cam.close">✕</button>
       </div>
       <div class="live-actions">
         <button class="live-btn" id="btnListen" aria-pressed="false">
-          <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg><span>שמע</span></button>
+          <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg><span data-i18n="cam.listen">Listen</span></button>
         <button class="live-btn" id="btnTalk" aria-pressed="false">
-          <svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4"/></svg><span>החזיקו לדבר</span></button>
+          <svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4"/></svg><span data-i18n="cam.talk">Hold to talk</span></button>
         <button class="live-btn" id="armDrive" disabled>
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg><span>נהיגה</span></button>
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg><span data-i18n="cam.drive">Drive</span></button>
       </div>
-      <div class="joystick" id="joystick" hidden aria-label="ג׳ויסטיק: גררו כדי לנסוע, שחררו כדי לעצור">
+      <div class="joystick" id="joystick" hidden data-i18n-aria="cam.joystick">
         <div class="knob" id="knob"></div>
       </div>
-      <p class="rotate-hint">סובבו את הטלפון למסך מלא</p>
+      <p class="rotate-hint" data-i18n="cam.rotate"></p>
     </div>
   </dialog>
   <div id="toast" class="toast hidden" role="status"></div>
+  <script src="/i18n.js?v=1"></script>
   <script src="/floorplan.js?v=10"></script>
-  <script src="/app.js?v=13"></script>
-  <script src="/camera.js?v=3"></script>
+  <script src="/app.js?v=14"></script>
+  <script src="/camera.js?v=4"></script>
 </body>
 </html>
