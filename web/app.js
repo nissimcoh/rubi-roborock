@@ -392,7 +392,10 @@ $("routineList").onclick = event => {
       run(T("routines.deleted"), () => api(url + version, { method: "DELETE" }));
     return;
   }
-  run(T("routines.started", { name: routine.name }), () => api(url + "/run" + version, { method: "POST" }));
+  run(T("routines.started", { name: routine.name }), async () => {
+    await api(url + "/run" + version, { method: "POST" });
+    showStarted();
+  });
 };
 
 function renderAlerts() {
@@ -603,6 +606,10 @@ async function run(label, fn) {
     actionPending = false;
   }
 }
+/** After starting a job, show the home screen with what Rubi is doing now. */
+function showStarted() {
+  if (location.hash !== "#home") location.hash = "home";
+}
 const cmd = (c) => run(T(`cmd.${c}`), () => api(`/api/cmd/${c}`, { method: "POST" }));
 
 $("cta").onclick = () => {
@@ -678,7 +685,8 @@ $("sheetGo").onclick = () => {
   closeSheet();
   run(label, async () => {
     await api("/api/clean", { method: "POST", body });
-    if (body.rooms) { selected.clear(); renderRooms(); }
+    if (body.rooms) selected.clear();
+    showStarted();
   });
 };
 $("btnClearSel").onclick = () => { selected.clear(); renderRooms(); };

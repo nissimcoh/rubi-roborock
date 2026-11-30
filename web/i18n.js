@@ -49,7 +49,7 @@ const STRINGS = {
     "run.now": "Now in {room}", "run.room": "a room", "run.skip": "Skip this room", "run.later": "Clean it last",
     "run.next": "On the way to the next room", "run.after": "Next: {rooms}",
     "run.afterHint": "When Rubi is back on the dock it will head out to the rooms you left for last.",
-    "run.done": "Done", "run.nowTag": "Now", "run.lastTag": "Last", "run.undo": "Undo", "run.toEnd": "Last",
+    "run.done": "Done", "run.nowTag": "Now", "run.lastTag": "At the end", "run.undo": "Undo", "run.toEnd": "Do last",
     "toast.skippedLater": "Skipped. Rubi will come back to this room at the end", "toast.skipped": "Room skipped",
     "toast.movedEnd": "Room moved to the end", "toast.movedBack": "Room is back in its place",
     // sheet
