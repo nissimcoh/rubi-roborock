@@ -1,0 +1,15 @@
+# Personal data: Roborock session, history, room names, notification topic, logs
+data/
+data-demo/
+*.log
+
+# Local leftovers from setup (not part of the app)
+/com.rubi.server.plist
+/check.py
+/map.png
+
+# Python / tooling
+__pycache__/
+.venv/
+.DS_Store
+.pytest_cache/
