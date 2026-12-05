@@ -17,10 +17,16 @@ from . import i18n
 from .i18n import t
 
 log = logging.getLogger("rubi.camera")
-# Linear velocity in m/s, angular velocity in radians/s. Each pulse expires on the robot.
-# Joystick limits. Each pulse expires on the robot, so a lost connection stops it within PULSE_MS.
+# Joystick limits: linear velocity in m/s, angular velocity in radians/s.
+# Each pulse expires on the robot, so a lost connection stops it within PULSE_MS.
 MAX_FORWARD, MAX_BACK, MAX_TURN = 0.25, 0.12, 1.0
 PULSE_MS = 350
+# After a wrong camera code: wait 10 s, then 20, 40 ... up to 15 minutes, so the code can't be guessed.
+LOCKOUT_FIRST, LOCKOUT_MAX = 10, 15 * 60
+
+
+def lockout_seconds(failures: int) -> int:
+    return min(LOCKOUT_FIRST * 2 ** max(failures - 1, 0), LOCKOUT_MAX)
 
 
 def joystick(msg) -> tuple[float, float]:
@@ -42,8 +48,8 @@ class CameraError(Exception):
 def same_origin(socket):
     origin = urlsplit(socket.headers.get("origin", ""))
     return (origin.netloc == socket.headers.get("host") and
-            (origin.scheme == "https" or origin.scheme == "http" and
-             origin.hostname in {"localhost", "127.0.0.1", "::1"}))
+            (origin.scheme == "https" or
+             (origin.scheme == "http" and origin.hostname in {"localhost", "127.0.0.1", "::1"})))
 
 
 async def receive(socket):
@@ -100,8 +106,9 @@ async def session(socket, state, props):
     if start.get("type") != "start":
         raise CameraError(t("c.enter_code"))
     candidates = password_candidates(start, state.data_dir)
-    if time.monotonic() < state.camera_login_after:
-        raise CameraError(t("c.wait"))
+    wait = state.camera_login_after - time.monotonic()
+    if wait > 0:
+        raise CameraError(t("c.wait", n=math.ceil(wait)))
     pin = None
     for code, base in candidates:
         try:
@@ -115,8 +122,10 @@ async def session(socket, state, props):
             remember_pattern_base(state.data_dir, base)
         break
     if pin is None:
-        state.camera_login_after = time.monotonic() + 10
+        state.camera_failures += 1
+        state.camera_login_after = time.monotonic() + lockout_seconds(state.camera_failures)
         raise CameraError(t("c.code_rejected"))
+    state.camera_failures = 0
 
     preview = driving = offered = answered = voice = moved = False
     seq = 0
@@ -225,7 +234,7 @@ async def serve(socket: WebSocket, state):
             log.info("Camera session ended: %s", exc)
         else:
             log.warning("Camera session failed", exc_info=exc)
-        with suppress(RuntimeError, OSError):
+        with suppress(Exception):  # the phone may already be gone (WebSocketDisconnect, ClientDisconnected)
             await socket.send_json({"type": "error", "message": detail})
     finally:
         with suppress(Exception):  # the phone may already be gone

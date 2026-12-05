@@ -1,4 +1,4 @@
-"""Rubi – a family-friendly Roborock app.
+"""Rubi - a family-friendly Roborock app.
 
 Run:  uv run --frozen uvicorn server.app:app --host 127.0.0.1 --port 8000
 Mock: ROBOROCK_MOCK=1 uv run --frozen uvicorn server.app:app --port 8011
@@ -14,15 +14,16 @@ import sqlite3
 import time
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
-
-from pydantic import BaseModel, Field
+from typing import ClassVar
 
 from urllib.parse import urlsplit
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request, WebSocket
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
 from . import camera, i18n, maintenance
 from .db import DB
@@ -38,9 +39,18 @@ WEB = ROOT / "web"
 DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
 i18n.setup(DATA)
 DAY = 86400
+# Host names the server answers to. Anything else is refused, so a web page that points its own
+# domain at 127.0.0.1 (DNS rebinding) can't drive the robot through a browser on this computer.
+ALLOWED_HOSTS = ["localhost", "127.0.0.1", "*.ts.net",
+                 *(h.strip() for h in os.environ.get("RUBI_HOSTS", "").split(",") if h.strip())]
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("rubi")
+
+
+def is_transient(exc: BaseException) -> bool:
+    """Robot timeouts and cloud hiccups: expected now and then, logged as one line."""
+    return isinstance(exc, (TimeoutError, ConnectionError)) or type(exc).__module__.startswith("roborock")
 
 class State:
     def __init__(self) -> None:
@@ -69,6 +79,8 @@ class State:
         self.last_problem: str | None = None
         self.camera_lock = asyncio.Lock()
         self.camera_login_after = 0.0
+        self.camera_failures = 0  # wrong camera codes in a row; each one doubles the wait
+        self._rooms_cache: tuple[tuple[int, int], dict] | None = None
         self.fail_count = 0
         self.last_reconnect = 0.0
         self.away_since: float | None = None  # Rubi idle somewhere off the dock
@@ -82,15 +94,24 @@ class State:
         self.last_settings: dict = {}
 
     # ----------------------------------------------------------- rooms config
+    def _load_rooms(self) -> dict[str, dict]:
+        """rooms.json, parsed again only when the file changes (it is read on every /api/state)."""
+        try:
+            st = self.rooms_cfg_path.stat()
+        except FileNotFoundError:
+            return {}
+        stamp = (st.st_mtime_ns, st.st_size)
+        if self._rooms_cache is None or self._rooms_cache[0] != stamp:
+            self._rooms_cache = (stamp, json.loads(self.rooms_cfg_path.read_text()))
+        return self._rooms_cache[1]
+
     def rooms_cfg(self) -> dict[str, dict]:
-        cfg = json.loads(self.rooms_cfg_path.read_text()) if self.rooms_cfg_path.exists() else {}
-        changed = False
-        for r in self.rooms_raw:
-            key = str(r["id"])
-            if key not in cfg:
+        """A copy of the room settings, with an entry for every room on the map."""
+        cfg = {k: dict(v) for k, v in self._load_rooms().items()}
+        missing = [str(r["id"]) for r in self.rooms_raw if str(r["id"]) not in cfg]
+        if missing:
+            for key in missing:
                 cfg[key] = {}  # no name yet: shown with the default name in each phone's language
-                changed = True
-        if changed:
             self.save_rooms(cfg)
         return cfg
 
@@ -98,6 +119,7 @@ class State:
         tmp = self.rooms_cfg_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2))
         tmp.replace(self.rooms_cfg_path)
+        self._rooms_cache = None
 
     def room_names(self, ids: list[int]) -> list[str]:
         cfg = self.rooms_cfg()
@@ -108,7 +130,7 @@ class State:
         cfg = self.rooms_cfg()
         last = self.db.last_clean_per_room()
         return [
-            {"id": room["id"], "name": cfg[str(room["id"])].get("name") or i18n.room_name(room["raw_name"]),
+            {"id": room["id"], "name": cfg.get(str(room["id"]), {}).get("name") or i18n.room_name(room["raw_name"]),
              "last_cleaned": last.get(room["id"])}
             for room in self.rooms_raw
         ]
@@ -168,7 +190,7 @@ class State:
                 log.exception("Could not save map for offline display")
 
     async def display_map(self, version: int | None = None) -> tuple[bytes, dict, float, bool]:
-        if self.connected and (version is None or self.map_png is None and self.saved_map is None):
+        if self.connected and (version is None or (self.map_png is None and self.saved_map is None)):
             try:
                 await self.refresh_map()
             except Exception:
@@ -228,7 +250,7 @@ class State:
         log.info("Skipped room %s%s", room, " (cleaning it at the end)" if later else "")
         return room
 
-    STRANDED_AFTER = {"idle": 10 * 60, "paused": 30 * 60}
+    STRANDED_AFTER: ClassVar[dict[str, int]] = {"idle": 10 * 60, "paused": 30 * 60}
 
     async def send_home_if_stranded(self) -> None:
         """Rubi waiting off the dock (after driving, a pause, a cancelled job) goes home on its own."""
@@ -351,11 +373,12 @@ class State:
             except Exception as e:  # keep the loop alive
                 self.error = f"{type(e).__name__}: {e}"
                 self.fail_count += 1
-                # Full tracebacks only for the first failures; an unplugged robot shouldn't flood the log.
-                if self.fail_count <= 3:
-                    log.exception("poll failed")
-                else:
+                # Robot timeouts happen several times a day; a full traceback is kept for real bugs only,
+                # so the log (which launchd never rotates) doesn't fill up with them.
+                if is_transient(e):
                     log.warning("poll failed (%d in a row): %s", self.fail_count, self.error)
+                else:
+                    log.exception("poll failed")
                 # Reconnecting re-downloads the home data, which Roborock limits per day, so rebuild the
                 # connection at most every 30 minutes; the library keeps retrying the robot by itself.
                 if (self.connected and self.fail_count >= 3
@@ -387,8 +410,8 @@ async def lifespan(_app: FastAPI):
         await S.robot.close()
 
 
-app = FastAPI(title="Rubi", lifespan=lifespan)
-
+# No /docs, /redoc or /openapi.json: the API is for Rubi's own pages only.
+app = FastAPI(title="Rubi", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 
@@ -415,6 +438,10 @@ async def guard(request: Request, call_next):
         # Versioned assets (?v=N) never change; everything else revalidates on each load.
         h["Cache-Control"] = "public, max-age=31536000, immutable" if "v" in request.query_params else "no-cache"
     return response
+
+
+# Added last, so it runs first: unknown Host headers never reach the app (camera socket included).
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
 
 
 def _need_connection() -> None:
@@ -639,6 +666,8 @@ async def clean_rooms(
 ):
     """Start a job on the given rooms (or the whole home), with the same options as the official app."""
     _need_connection()
+    if rooms is not None:
+        rooms = list(dict.fromkeys(rooms))  # a room listed twice would be sent to the robot twice
     validate_clean(rooms, mode, fan, water_level, route, repeat)
     forget_run_plan()
     await begin_job(rooms, mode, fan, water_level, route, repeat, ordered)
@@ -717,7 +746,7 @@ async def reset(key: str):
         try:
             await S.robot.reset_consumable(key)
         except KeyError:
-            raise HTTPException(400, "not resettable")
+            raise HTTPException(400, t("e.unknown_part")) from None
     S.db.log_maintenance(key)
     S.heavy_ts = 0
     try:

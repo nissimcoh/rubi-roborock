@@ -30,6 +30,13 @@ let currentTab = defaultTab;
 let connectionLost = true;
 
 const $ = (id) => document.getElementById(id);
+/** Replace an element's content only when it changed: polling every few seconds must not rebuild
+ *  buttons under a finger (the tap is lost) or redo layout for nothing. */
+function setHTML(el, html) {
+  if (el._html === html) return;
+  el._html = html;
+  el.innerHTML = html;
+}
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 function toast(msg, ms = 2600) {
@@ -137,7 +144,7 @@ function render() {
   const stage = $("stage");
   stage.dataset.mode = d.mode;
   stage.classList.toggle("full", !!d.full);
-  $("ring").style.strokeDasharray = `${(RING_LEN * s.battery) / 100} ${RING_LEN}`;
+  $("ring").style.strokeDasharray = `${(RING_LEN * (s.battery || 0)) / 100} ${RING_LEN}`;
   $("headline").textContent = d.head;
   $("subline").textContent = d.sub;
 
@@ -150,7 +157,7 @@ function render() {
     const urgent = state.maintenance.filter((m) => m.level === "overdue" || m.level === "soon").length;
     facts.push([urgent || T("fact.allGood"), T(urgent ? "fact.todo" : "fact.care")]);
   }
-  $("facts").innerHTML = facts.map(([v, l]) => `<div><dt>${l}</dt><dd>${esc(v)}</dd></div>`).join("");
+  setHTML($("facts"), facts.map(([v, l]) => `<div><dt>${l}</dt><dd>${esc(v)}</dd></div>`).join(""));
 
   // banner: only for things the family must act on
   const problems = [];
@@ -202,8 +209,7 @@ function renderControls(d) {
     cta.textContent = T("cta.rooms");
     cta.dataset.action = "rooms";
   }
-  const html = tools.join("");
-  if ($("tools").innerHTML !== html) $("tools").innerHTML = html;
+  setHTML($("tools"), tools.join(""));
   $("tools").style.gridTemplateColumns = `repeat(${tools.length}, 1fr)`;
   const homeBtn = document.querySelector('#tools [data-cmd="home"]');
   if (homeBtn) homeBtn.disabled = d.mode === "docked" || d.mode === "dockbusy";
@@ -218,14 +224,14 @@ function renderRun() {
   const cleaned = new Set(run.cleaned), later = new Set(run.later), deferred = new Set(run.deferred);
   const cleaning = state.status.in_cleaning;
   const now = cleaning ? run.current : null;
-  $("runNow").innerHTML = now != null
+  setHTML($("runNow"), now != null
     ? `<h4>${esc(T("run.now", { room: inRoom(names.get(now) || T("run.room")) }))}</h4>
        <div class="row"><button class="btn2" data-run="skip">${T("run.skip")}</button>
        <button class="btn2 primary" data-run="later">${T("run.later")}</button></div>`
     : cleaning ? `<h4>${T("run.next")}</h4>` : `<h4>${esc(T("run.after", { rooms: joinRooms(run.deferred.map(id => names.get(id) || String(id))) }))}</h4>
-       <p class="hint start">${T("run.afterHint")}</p>`;
+       <p class="hint start">${T("run.afterHint")}</p>`);
   const order = run.rooms.filter(id => !deferred.has(id)).concat(run.deferred);
-  $("runList").innerHTML = cleaning ? order.map((id, i) => {
+  setHTML($("runList"), cleaning ? order.map((id, i) => {
     let cls = "", tag = "", action = "";
     if (cleaned.has(id) && !deferred.has(id)) { cls = "done"; tag = T("run.done"); }
     else if (id === now) { cls = "now"; tag = T("run.nowTag"); }
@@ -235,7 +241,7 @@ function renderRun() {
     } else action = `<button class="btn2" data-later="${id}" data-on="1">${T("run.toEnd")}</button>`;
     return `<li class="${cls}"><span class="num">${cls === "done" ? "✓" : i + 1}</span>
       <span class="name">${esc(names.get(id) || id)}</span><span class="tag">${tag}</span>${action}</li>`;
-  }).join("") : "";
+  }).join("") : "");
 }
 
 $("runBlock").onclick = e => {
@@ -366,7 +372,7 @@ $("waterRange").addEventListener("input", (e) => {
 function renderRoutines() {
   const rooms = new Map(state.rooms.map(room => [room.id, room.name]));
   const routines = state.routines || [];
-  $("routineList").innerHTML = routines.length ? routines.map(routine => {
+  setHTML($("routineList"), routines.length ? routines.map(routine => {
     const names = routine.rooms.map(id => rooms.get(id) || T("routines.missingRoom"));
     const mode = T(`mode.${routine.mode}`);
     const missing = routine.rooms.some(id => !rooms.has(id));
@@ -375,7 +381,7 @@ function renderRoutines() {
       <div><button class="btn2 primary" data-routine="run" data-id="${routine.id}" ${missing ? "disabled" : ""}>${T("routines.run")}</button>
       <button class="btn2" data-routine="edit" data-id="${routine.id}">${T("routines.edit")}</button>
       <button class="link" data-routine="delete" data-id="${routine.id}">${T("routines.delete")}</button></div></article>`;
-  }).join("") : `<p class="routine-empty">${T("routines.empty")}</p>`;
+  }).join("") : `<p class="routine-empty">${T("routines.empty")}</p>`);
 }
 
 $("newRoutine").onclick = () => openSheet(null, {});
@@ -401,11 +407,11 @@ $("routineList").onclick = event => {
 function renderAlerts() {
   const alerts = state.maintenance.filter((m) => m.level === "overdue" || m.level === "soon");
   $("alertsBlock").classList.toggle("hidden", alerts.length === 0);
-  $("alerts").innerHTML = alerts.map((m) => `
+  setHTML($("alerts"), alerts.map((m) => `
     <a class="alert" href="#maint">
       <span class="mark ${m.level}">!</span>
       <div><b>${esc(m.action)}</b><span>${m.level === "overdue" ? T("care.overdue") : whenText(m.days_left)}</span></div>
-    </a>`).join("");
+    </a>`).join(""));
   const badge = $("maintBadge");
   badge.textContent = alerts.length;
   badge.classList.toggle("hidden", alerts.length === 0);
@@ -414,7 +420,7 @@ function renderAlerts() {
 function renderRooms() {
   for (const id of selected) if (!state.rooms.some(r => r.id === id)) selected.delete(id);
   const rooms = [...state.rooms].sort((a, b) => a.name.localeCompare(b.name, LANG) || a.id - b.id);
-  $("roomList").innerHTML = rooms.map((r) => {
+  setHTML($("roomList"), rooms.map((r) => {
     const last = agoShort(r.last_cleaned);
     return `
     <li class="room ${selected.has(r.id) ? "sel" : ""}">
@@ -425,7 +431,7 @@ function renderRooms() {
       </button>
       <button class="icon-btn" data-rename="${r.id}" aria-label="${esc(T("rooms.rename", { room: r.name }))}"><svg><use href="#i-edit"/></svg></button>
     </li>`;
-  }).join("");
+  }).join(""));
   renderMapLayer();
   const n = selected.size;
   $("btnClearSel").hidden = n === 0;
@@ -438,7 +444,7 @@ function renderRooms() {
 function renderMapLayer() {
   const layer = $("mapLayer");
   floorPlan?.draw(mapMeta?.stale ? new Set() : selected);
-  if (!mapMeta || mapMeta.stale || !state) { layer.innerHTML = ""; return; }
+  if (!mapMeta || mapMeta.stale || !state) { setHTML(layer, ""); return; }
   const byId = Object.fromEntries(state.rooms.map((r) => [r.id, r]));
   const pos = p => `left:${100 * p.x / mapMeta.width}%;top:${100 * p.y / mapMeta.height}%`;
   const inBounds = p => p && p.x >= 0 && p.y >= 0 && p.x < mapMeta.width && p.y < mapMeta.height;
@@ -452,7 +458,7 @@ function renderMapLayer() {
   const docked = inBounds(bot) && inBounds(dock) && Math.hypot(bot.x - dock.x, bot.y - dock.y) < mapMeta.width * 0.035;
   if (inBounds(dock) && !docked) html += `<span class="dock-pin" role="img" aria-label="${T("map.dock")}" style="${pos(dock)}">⌂</span>`;
   if (inBounds(bot)) html += `<span class="robot-pin" role="img" aria-label="${T(docked ? "map.robotDocked" : "map.robot")}" style="${pos(bot)}"></span>`;
-  if (layer.innerHTML !== html) layer.innerHTML = html;
+  setHTML(layer, html);
 }
 
 function gauge(pct, level) {
@@ -464,7 +470,7 @@ function gauge(pct, level) {
 }
 
 function renderMaint() {
-  $("maintList").innerHTML = state.maintenance.map((m) => {
+  setHTML($("maintList"), state.maintenance.map((m) => {
     const unit = T(`unit.${m.unit}`);
     const when = m.level === "overdue" ? T("care.overdue") : (m.days_left != null ? whenText(m.days_left) : "");
     const sub = m.left <= 0 ? T("care.over", { n: Math.abs(m.left), unit }) : T("care.left", { left: m.left, total: m.total, unit });
@@ -478,33 +484,33 @@ function renderMaint() {
       </div>
       ${m.resettable ? `<button class="done-btn" data-reset="${m.key}">${T("care.done")}</button>` : ""}
     </li>`;
-  }).join("");
+  }).join(""));
 
   const dock = state.dock || {};
   const bagText = ["okay", "full", "not_installed"].includes(dock.dust_bag) ? T(`bag.${dock.dust_bag}`) : T("bag.unknown");
   let count = T("bag.noCount");
   if (dock.empties_since_change != null) count = T("bag.since", { n: dock.empties_since_change });
   else if (dock.empties != null) count = T("bag.counter", { n: dock.empties });
-  $("dockRow").innerHTML = `<div class="mi-main"><div class="mi-title">${T("bag.title")}</div>
+  setHTML($("dockRow"), `<div class="mi-main"><div class="mi-title">${T("bag.title")}</div>
     <div class="mi-when">${bagText}</div><div class="mi-sub">${count}</div></div>
-    <button class="done-btn" data-bag-change>${T("bag.changed")}</button>`;
+    <button class="done-btn" data-bag-change>${T("bag.changed")}</button>`);
   const events = state.maintenance_history || [];
   const labels = Object.fromEntries(state.maintenance.map(item => [item.key, item.label]));
   const dateFormat = new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-  $("journal").innerHTML = events.length ? events.map(event =>
+  setHTML($("journal"), events.length ? events.map(event =>
     `<li><b>${event.part === "dust_bag" ? T("journal.bag") : esc(labels[event.part] || T("journal.part"))}</b>
     <time>${dateFormat.format(event.ts * 1000)}</time></li>`).join("")
-    : `<li>${T("journal.empty")}</li>`;
+    : `<li>${T("journal.empty")}</li>`);
 
   const u = state.usage;
   $("rateHint").textContent = u.cleans
     ? T("rate.based", { n: u.cleans, days: Math.round(u.days), min: Math.round(u.hours * 60) })
     : T("rate.none");
-  $("stats").innerHTML = `
+  setHTML($("stats"), `
     <div class="stat"><b>${u.total_cleans ?? "–"}</b><span>${T("stats.cleans")}</span></div>
     <div class="stat"><b>${u.total_hours ?? "–"}</b><span>${T("stats.hours")}</span></div>
     <div class="stat"><b>${u.total_area ? Math.round(u.total_area).toLocaleString(LOCALE) : "–"}</b><span>${T("stats.area")}</span></div>
-    <div class="stat"><b>${u.cleans ? (u.cleans / Math.max(u.days, 1) * 7).toFixed(1) : "–"}</b><span>${T("stats.week")}</span></div>`;
+    <div class="stat"><b>${u.cleans ? (u.cleans / Math.max(u.days, 1) * 7).toFixed(1) : "–"}</b><span>${T("stats.week")}</span></div>`);
 }
 
 // ---------------------------------------------------------------- data
@@ -642,12 +648,13 @@ document.addEventListener("click", (ev) => {
   const reset = ev.target.closest("[data-reset]");
   if (reset) {
     const m = state.maintenance.find((x) => x.key === reset.dataset.reset);
-    if (!confirm(T("reset.confirm", { part: m.label }))) return;
+    if (!m || !confirm(T("reset.confirm", { part: m.label }))) return;
     return run(T("toast.markedDone"), () => api(`/api/maintenance/${m.key}/reset`, { method: "POST" }));
   }
   const ren = ev.target.closest("[data-rename]");
   if (ren) {
     const r = state.rooms.find((x) => x.id === Number(ren.dataset.rename));
+    if (!r) return;
     const name = prompt(T("rooms.renamePrompt"), r.name);
     if (name && name.trim()) run(T("rooms.renamed"), () => api(`/api/rooms/${r.id}`, { method: "PUT", body: { name } }));
     return;

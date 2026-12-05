@@ -10,7 +10,9 @@ import asyncio
 import io
 import json
 import logging
+import os
 import time
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -126,10 +128,8 @@ class RealRobot:
         dm = getattr(self, "dm", None)
         self.dm = None
         if dm is not None:
-            try:
+            with suppress(Exception):
                 await dm.close()
-            except Exception:
-                pass
 
     # --- reads -----------------------------------------------------------
     async def status(self) -> dict:
@@ -236,7 +236,6 @@ class RealRobot:
 
         await self.p.command.send(RoborockCommand.APP_SKIP_CURRENT_CLEANING_AREA)
 
-
     async def set_motor(self, fan: int, water: int, route: int | None) -> None:
         """Set suction / water / route in one go, like the official app does."""
         from roborock.roborock_typing import RoborockCommand
@@ -245,8 +244,6 @@ class RealRobot:
         if route is not None:
             params["mop_mode"] = route
         await self.p.command.send(RoborockCommand.SET_CLEAN_MOTOR_MODE, params=[params])
-
-
 
     async def resolve_error(self) -> None:
         await self.p.status.resolve_error()
@@ -270,7 +267,6 @@ class MockRobot:
 
     def __init__(self, data_dir: Path) -> None:
         self.data_dir = data_dir
-        import os
         self.name = "Rubi"
         self._state = os.environ.get("MOCK_STATE", "charging")
         self._mode, self._fan, self._water = "vac_and_mop", "max", "extreme"
@@ -278,7 +274,7 @@ class MockRobot:
         self._demo_day = int(time.time()) // 86400 * 86400
         self._run: list[int] = []
         self._run_t0 = 0.0
-        self._reset_keys = set()
+        self._reset_keys: set[str] = set()
 
     async def connect(self) -> None: ...
     async def close(self) -> None: ...
@@ -370,6 +366,7 @@ class MockRobot:
         self._mode = "mop" if fan == 105 else ("vacuum" if water == 200 else "vac_and_mop")
         self._water_code = water
         self._route = {300: "standard", 303: "deep_plus", 304: "fast"}.get(route, "standard")
+
     async def resolve_error(self) -> None: ...
 
     async def reset_consumable(self, key: str) -> None:

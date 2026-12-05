@@ -126,3 +126,9 @@ def test_rubi_left_off_the_dock_goes_home(idle, S):
 
 def test_idle_on_the_dock_is_left_alone(idle, S):
     assert S.status["charging"] and S.away_since is None
+
+
+def test_a_room_listed_twice_is_sent_once(idle, S):
+    r = post(idle, "/api/clean", {"rooms": [2, 1, 2], "mode": "vacuum", "ordered": True})
+    assert r.status_code == 200, r.text
+    assert run_state(idle)["rooms"] == [2, 1]

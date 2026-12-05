@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import secrets
 import time
 from pathlib import Path
@@ -21,11 +22,12 @@ class Notifier:
     def __init__(self, data_dir: Path, *, demo: bool = False) -> None:
         self.path = data_dir / "notify.json"
         cfg = json.loads(self.path.read_text()) if self.path.exists() else {}
-        if "topic" not in cfg:
-            cfg = {"server": "https://ntfy.sh", "topic": f"rubi-{secrets.token_hex(6)}", "enabled": True}
-            self.path.write_text(json.dumps(cfg, indent=2))
         self.demo = demo
         self.cfg = cfg
+        if "topic" not in cfg:
+            # The topic is the only thing protecting the notifications: anyone who knows it can read them.
+            self.cfg = {"server": "https://ntfy.sh", "topic": f"rubi-{secrets.token_urlsafe(12)}", "enabled": True}
+            self.save()
         self._last_sent: dict[str, float] = dict(cfg.get("last_sent", {}))
 
     @property
@@ -47,9 +49,9 @@ class Notifier:
         body = {"topic": self.topic, "title": title, "message": message, "priority": priority,
                 "tags": tags or []}
         try:
-            async with aiohttp.ClientSession() as s:
-                async with s.post(self.server, json=body, timeout=aiohttp.ClientTimeout(total=10)) as r:
-                    ok = r.status < 300
+            async with (aiohttp.ClientSession() as s,
+                        s.post(self.server, json=body, timeout=aiohttp.ClientTimeout(total=10)) as r):
+                ok = r.status < 300
         except Exception:
             log.exception("notification failed")
             return False
@@ -61,7 +63,12 @@ class Notifier:
         return ok
 
     def save(self) -> None:
-        self.path.write_text(json.dumps(self.cfg, indent=2))
+        """Write atomically and readable only by this user (the file holds the private topic)."""
+        tmp = self.path.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump(self.cfg, f, indent=2)
+        tmp.replace(self.path)
 
     def forget(self, key: str) -> None:
         if self._last_sent.pop(key, None) is not None:

@@ -11,6 +11,7 @@ import pytest
 os.environ["ROBOROCK_MOCK"] = "1"
 os.environ["MOCK_STATE"] = "charging_complete"
 os.environ["RUBI_DATA"] = tempfile.mkdtemp(prefix="rubi-test-")
+os.environ["RUBI_HOSTS"] = "testserver"  # the host name TestClient sends
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient  # noqa: E402

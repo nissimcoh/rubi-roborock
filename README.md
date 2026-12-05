@@ -123,6 +123,7 @@ In Rubi, open **Care → Phone notifications**. Install ntfy on each phone, subs
 | `RUBI_PORT` | `8000` | Port used by `run.sh` |
 | `RUBI_DATA` | `data/` | Folder for the session, history and settings |
 | `RUBI_LANG` | `en` | Household language until one is chosen in the app |
+| `RUBI_HOSTS` | | Extra host names to accept, comma-separated (`localhost`, `127.0.0.1` and `*.ts.net` are always accepted) |
 | `ROBOROCK_MOCK` | off | `1` runs the simulated robot |
 
 Everything personal stays in `data/`, which is excluded from git:
@@ -139,9 +140,11 @@ Everything personal stays in `data/`, which is excluded from git:
 ## Security
 
 - The server binds to localhost and is reached only through your private network.
+- Requests for any other host name are refused, so a malicious page can't reach the server through DNS rebinding. If you reach Rubi under a name other than `localhost` or a Tailscale `*.ts.net` name, add it to `RUBI_HOSTS`.
 - Changes sent from other websites are rejected (same-origin check on every write).
+- The API documentation pages (`/docs`, `/openapi.json`) are turned off.
 - Responses carry a strict Content Security Policy and anti-framing headers.
-- The camera session requires the robot's own viewing code on every connection, and only one phone can hold it at a time.
+- The camera session requires the robot's own viewing code on every connection, and only one phone can hold it at a time. Each wrong code doubles the wait before the next try (up to 15 minutes).
 - Manual-drive commands are capped in speed and expire on the robot within 350 ms, so a dropped connection stops it.
 
 ## Development

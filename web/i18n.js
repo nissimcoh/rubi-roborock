@@ -102,7 +102,7 @@ const STRINGS = {
     "ago.days": "{n} days ago", "in.now": "now", "in.tomorrow": "tomorrow", "in.days": "in {n} days",
     "in.weeks": "in {n} weeks", "in.months": "in {n} months",
     // care
-    "care.soon": "Coming up", "care.parts": "Parts", "care.overdue": "Overdue",
+    "care.parts": "Parts", "care.overdue": "Overdue",
     "unit.hours": "hours", "unit.washes": "washes", "unit.times": "emptyings",
     "care.over": "Over by {n} {unit}", "care.left": "{left} of {total} {unit} left", "care.done": "Done",
     "bag.title": "Dock dust bag", "bag.okay": "OK", "bag.full": "The bag is full", "bag.not_installed": "Check that the bag is installed",
@@ -217,7 +217,7 @@ const STRINGS = {
     "ago.now": "עכשיו", "ago.hours": "לפני {n} שע׳", "ago.yesterday": "אתמול", "ago.month": "לפני יותר מחודש",
     "ago.days": "לפני {n} ימים", "in.now": "עכשיו", "in.tomorrow": "מחר", "in.days": "בעוד {n} ימים",
     "in.weeks": "בעוד {n} שבועות", "in.months": "בעוד {n} חודשים",
-    "care.soon": "לטפל בקרוב", "care.parts": "מצב החלקים", "care.overdue": "עבר הזמן",
+    "care.parts": "מצב החלקים", "care.overdue": "עבר הזמן",
     "unit.hours": "שעות", "unit.washes": "שטיפות", "unit.times": "ריקונים",
     "care.over": "חרג ב-{n} {unit}", "care.left": "נשארו {left} מתוך {total} {unit}", "care.done": "טופל",
     "bag.title": "שקית האבק בתחנה", "bag.okay": "תקינה", "bag.full": "השקית מלאה", "bag.not_installed": "יש לבדוק שהשקית מותקנת",

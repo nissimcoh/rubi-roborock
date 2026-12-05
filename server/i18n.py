@@ -124,7 +124,7 @@ TEXT: dict[str, dict[str, str]] = {
     "c.pattern_short": {"en": "Draw a pattern through at least 4 dots", "he": "ציירו תבנית של לפחות 4 נקודות"},
     "c.enter_code": {"en": "Enter your Roborock camera code", "he": "הזינו את קוד הצפייה של Roborock"},
     "c.drive_refused": {"en": "The robot didn't accept the drive command", "he": "הרובוט לא אישר את פקודת הנהיגה"},
-    "c.wait": {"en": "Wait a few seconds before trying again", "he": "המתינו כמה שניות לפני ניסיון חיבור נוסף"},
+    "c.wait": {"en": "Too many wrong codes. Try again in {n} seconds", "he": "יותר מדי ניסיונות שגויים. נסו שוב בעוד {n} שניות"},
     "c.code_rejected": {"en": "The code wasn't accepted. Try again, and check that remote viewing is on in the Roborock app.",
                         "he": "הקוד לא התקבל. נסו שוב, ובדקו שהצפייה מרחוק מופעלת באפליקציית Roborock."},
     "c.video_timeout": {"en": "The video connection timed out", "he": "פג הזמן לחיבור הווידאו"},
